@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, RotateCcw } from 'lucide-react';
+import { StudioLang } from '../i18n/translations';
 import {
   auditPostingPack,
   buildPostingPackDraft,
@@ -8,6 +9,7 @@ import {
 import { ProductAffiliateConfig, StudioMode, StudioScript } from '../types/studio';
 
 interface PostingPackPanelProps {
+  lang: StudioLang;
   sourceMode: StudioMode;
   script: StudioScript;
   productConfig: ProductAffiliateConfig;
@@ -39,13 +41,16 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 }
 
 export function PostingPackPanel({
+  lang,
   sourceMode,
   script,
   productConfig,
 }: PostingPackPanelProps) {
+  const isEn = lang === 'en';
+
   const autoDraft = useMemo(
-    () => buildPostingPackDraft(sourceMode, script, productConfig),
-    [sourceMode, script, productConfig]
+    () => buildPostingPackDraft(sourceMode, script, productConfig, lang),
+    [sourceMode, script, productConfig, lang]
   );
 
   const [draft, setDraft] = useState<PostingPackDraft>(autoDraft);
@@ -53,7 +58,7 @@ export function PostingPackPanel({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
-  // Sync automatically from active script/product unless user explicitly edited a field
+  // Sync automatically whenever language, script, or product input changes
   useEffect(() => {
     setDraft(autoDraft);
     setIsManuallyEdited(false);
@@ -66,8 +71,8 @@ export function PostingPackPanel({
   }, []);
 
   const warnings = useMemo(
-    () => auditPostingPack(sourceMode, script, draft),
-    [sourceMode, script, draft]
+    () => auditPostingPack(sourceMode, script, draft, lang),
+    [sourceMode, script, draft, lang]
   );
 
   const voWordCount = useMemo(
@@ -100,22 +105,42 @@ export function PostingPackPanel({
         }`}
       >
         {isCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-        {isCopied ? 'Tersalin' : 'Copy'}
+        {isCopied ? (isEn ? 'Copied' : 'Tersalin') : 'Copy'}
       </button>
     );
   };
 
+  const threadLabels = isEn
+    ? ([
+        'Bubble 1 · Hook + Watch Video CTA',
+        'Bubble 2 · Ready Example + [...] Pattern',
+        'Bubble 3 · Reply-Trigger Question',
+      ] as const)
+    : ([
+        'Balon 1 · Hook + Ajakan Simak',
+        'Balon 2 · Contoh Jadi + Pola [...]',
+        'Balon 3 · Pertanyaan Pemicu Balasan',
+      ] as const);
+
   return (
     <div className="flex flex-1 flex-col gap-2.5 min-h-0 overflow-y-auto pr-1">
-      {/* Header + Auto-Audit ("Cek Kualitas Otomatis") */}
+      {/* Header + Auto-Audit */}
       <div className="rounded-xl border border-[#e3dfd5] bg-white p-3 space-y-2 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <h2 className="text-xs font-bold text-[#0a0f1e]">
-              Cek Kualitas Otomatis · Paket Teks Siap Posting
+              {isEn
+                ? 'Auto Quality Check · Ready-to-Post Copy Pack'
+                : 'Cek Kualitas Otomatis · Paket Teks Siap Posting'}
             </h2>
             <p className="text-[11px] text-[#6d6a62]">
-              Disusun otomatis dari {sourceMode === 'product' ? 'Mode Produk / Affiliate' : 'Mode Edukasi / Teks'} · 1 klik Copy per kotak
+              {isEn
+                ? `Auto-generated from ${
+                    sourceMode === 'product' ? 'Product / Affiliate Mode' : 'Education / Script Mode'
+                  } · 1-click Copy per box`
+                : `Disusun otomatis dari ${
+                    sourceMode === 'product' ? 'Mode Produk / Affiliate' : 'Mode Edukasi / Teks'
+                  } · 1 klik Copy per kotak`}
             </p>
           </div>
           {isManuallyEdited && (
@@ -149,18 +174,24 @@ export function PostingPackPanel({
         ) : (
           <div className="flex items-center gap-1.5 rounded-lg border border-[#1e825c]/30 bg-[#1e825c]/[0.08] px-2.5 py-1.5 text-[11px] font-semibold text-[#145c41]">
             <Check className="h-3.5 w-3.5 text-[#1e825c] shrink-0" />
-            <span>Lolos audit otomatis: angka Hook sinkron &amp; Judul YT Shorts aman ({ytTitleLen}/55 kar).</span>
+            <span>
+              {isEn
+                ? `Auto-audit passed: Hook metric synced & YT Shorts title safe (${ytTitleLen}/55 chars).`
+                : `Lolos audit otomatis: angka Hook sinkron & Judul YT Shorts aman (${ytTitleLen}/55 kar).`}
+            </span>
           </div>
         )}
       </div>
 
-      {/* 1. Naskah VO Murni (~40-45 kata) */}
+      {/* 1. Pure VO Script (~40-45 words) */}
       <div className="rounded-xl border border-[#e3dfd5] bg-white p-3 space-y-1.5 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-xs font-bold text-[#0a0f1e]">1. Naskah VO Murni (AI TTS)</span>
+            <span className="text-xs font-bold text-[#0a0f1e]">
+              {isEn ? '1. Pure VO Script (AI TTS)' : '1. Naskah VO Murni (AI TTS)'}
+            </span>
             <span className="font-mono text-[10px] font-semibold text-[#6d6a62] tabular-nums">
-              {voWordCount} kata
+              {voWordCount} {isEn ? 'words' : 'kata'}
             </span>
           </div>
           {renderCopyButton('vo', draft.voScript)}
@@ -176,10 +207,12 @@ export function PostingPackPanel({
         />
       </div>
 
-      {/* 2. Caption IG Reels */}
+      {/* 2. IG Reels Caption */}
       <div className="rounded-xl border border-[#e3dfd5] bg-white p-3 space-y-1.5 shrink-0">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-bold text-[#0a0f1e]">2. Caption IG Reels</span>
+          <span className="text-xs font-bold text-[#0a0f1e]">
+            {isEn ? '2. IG Reels Caption' : '2. Caption IG Reels'}
+          </span>
           {renderCopyButton('ig-caption', draft.igCaption)}
         </div>
         <textarea
@@ -193,17 +226,19 @@ export function PostingPackPanel({
         />
       </div>
 
-      {/* 3. Judul YouTube Shorts (maks 45-55 karakter) */}
+      {/* 3. YouTube Shorts Title (max 45-55 chars) */}
       <div className="rounded-xl border border-[#e3dfd5] bg-white p-3 space-y-1.5 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-xs font-bold text-[#0a0f1e]">3. Judul YouTube Shorts</span>
+            <span className="text-xs font-bold text-[#0a0f1e]">
+              {isEn ? '3. YouTube Shorts Title' : '3. Judul YouTube Shorts'}
+            </span>
             <span
               className={`font-mono text-[10px] font-bold tabular-nums ${
                 ytTitleLen > 55 ? 'text-[#b45309]' : 'text-[#1e825c]'
               }`}
             >
-              {ytTitleLen}/55 kar
+              {ytTitleLen}/55 {isEn ? 'chars' : 'kar'}
             </span>
           </div>
           {renderCopyButton('yt-title', draft.ytTitle)}
@@ -223,10 +258,12 @@ export function PostingPackPanel({
         />
       </div>
 
-      {/* 4. Deskripsi YouTube Shorts */}
+      {/* 4. YouTube Shorts Description */}
       <div className="rounded-xl border border-[#e3dfd5] bg-white p-3 space-y-1.5 shrink-0">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-bold text-[#0a0f1e]">4. Deskripsi YouTube Shorts</span>
+          <span className="text-xs font-bold text-[#0a0f1e]">
+            {isEn ? '4. YouTube Shorts Description' : '4. Deskripsi YouTube Shorts'}
+          </span>
           {renderCopyButton('yt-desc', draft.ytDescription)}
         </div>
         <textarea
@@ -240,11 +277,13 @@ export function PostingPackPanel({
         />
       </div>
 
-      {/* 5. 4 Kotak Tag YouTube Shorts Terpisah (1 Tag per kotak, tanpa koma) */}
+      {/* 5. 4 Standalone YouTube Shorts Tag Boxes (1 tag per box, zero commas) */}
       <div className="rounded-xl border border-[#e3dfd5] bg-white p-3 space-y-2 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-bold text-[#0a0f1e]">
-            5. 4 Tag YouTube Shorts (Tempel Satuan Tanpa Koma)
+            {isEn
+              ? '5. 4 YouTube Shorts Tags (Paste Individually, No Commas)'
+              : '5. 4 Tag YouTube Shorts (Tempel Satuan Tanpa Koma)'}
           </span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -276,39 +315,39 @@ export function PostingPackPanel({
         </div>
       </div>
 
-      {/* 6. 3 Kotak Balon Utas Threads Terpisah */}
+      {/* 6. 3 Standalone Threads Bubbles */}
       <div className="rounded-xl border border-[#e3dfd5] bg-white p-3 space-y-2 shrink-0">
         <span className="block text-xs font-bold text-[#0a0f1e]">
-          6. 3 Balon Utas Threads (Copy Satuan)
+          {isEn
+            ? '6. 3 Threads Post Bubbles (Copy Individually)'
+            : '6. 3 Balon Utas Threads (Copy Satuan)'}
         </span>
         <div className="space-y-2">
-          {(['Balon 1 · Hook + Ajakan Simak', 'Balon 2 · Contoh Jadi + Pola [...]', 'Balon 3 · Pertanyaan Pemicu Balasan'] as const).map(
-            (label, idx) => (
-              <div
-                key={`threads-${idx}`}
-                className="rounded-lg border border-[#e3dfd5] bg-[#faf9f5] p-2.5 space-y-1.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-[#545b6b]">{label}</span>
-                  {renderCopyButton(`threads-${idx}`, draft.threadsBubbles[idx], true)}
-                </div>
-                <textarea
-                  rows={idx === 1 ? 3 : 2}
-                  value={draft.threadsBubbles[idx]}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setIsManuallyEdited(true);
-                    setDraft((prev) => {
-                      const nextBubbles = [...prev.threadsBubbles] as [string, string, string];
-                      nextBubbles[idx] = val;
-                      return { ...prev, threadsBubbles: nextBubbles };
-                    });
-                  }}
-                  className="w-full resize-none rounded-md border border-[#ddd8cd] bg-white px-2.5 py-1.5 text-xs leading-relaxed text-[#0a0f1e] focus:border-[#0a0f1e] focus:outline-none"
-                />
+          {threadLabels.map((label, idx) => (
+            <div
+              key={`threads-${idx}`}
+              className="rounded-lg border border-[#e3dfd5] bg-[#faf9f5] p-2.5 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[#545b6b]">{label}</span>
+                {renderCopyButton(`threads-${idx}`, draft.threadsBubbles[idx], true)}
               </div>
-            )
-          )}
+              <textarea
+                rows={idx === 1 ? 3 : 2}
+                value={draft.threadsBubbles[idx]}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setIsManuallyEdited(true);
+                  setDraft((prev) => {
+                    const nextBubbles = [...prev.threadsBubbles] as [string, string, string];
+                    nextBubbles[idx] = val;
+                    return { ...prev, threadsBubbles: nextBubbles };
+                  });
+                }}
+                className="w-full resize-none rounded-md border border-[#ddd8cd] bg-white px-2.5 py-1.5 text-xs leading-relaxed text-[#0a0f1e] focus:border-[#0a0f1e] focus:outline-none"
+              />
+            </div>
+          ))}
         </div>
       </div>
     </div>

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lbp-reels-studio-v2-shell-6';
+const CACHE_NAME = 'lbp-reels-studio-v2-shell-7';
 const FONT_CACHE = 'lbp-reels-studio-fonts-3';
 
 function scopedUrl(relPath) {

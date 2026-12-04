@@ -1537,8 +1537,12 @@ function ensureSentencePunctuation(text: string): string {
  * Generates pure Voice-Over text with ZERO "VO:" prefix and ZERO timestamps,
  * ready for 1-click copy to any VO bot or export as pure .txt.
  */
-export function generateCleanVoText(script: StudioScript): string {
+export function generateCleanVoText(script: StudioScript, lang: 'id' | 'en' = 'id'): string {
   const paragraphs: string[] = [];
+  const isEn = lang === 'en';
+  const closingCta = isEn
+    ? 'Check the caption or description below!'
+    : 'Cek caption atau deskripsi ya!';
 
   const hook = ensureSentencePunctuation(stripVoPrefixes(script.hook));
   if (hook) paragraphs.push(hook);
@@ -1551,7 +1555,9 @@ export function generateCleanVoText(script: StudioScript): string {
       const left = stripVoPrefixes(blk.primary);
       const right = stripVoPrefixes(blk.secondary || '');
       const spoken = right
-        ? `Alih-alih ${left.charAt(0).toLowerCase() + left.slice(1)}, gunakan pola ini: ${right}`
+        ? isEn
+          ? `Instead of ${left.charAt(0).toLowerCase() + left.slice(1)}, use this pattern: ${right}`
+          : `Alih-alih ${left.charAt(0).toLowerCase() + left.slice(1)}, gunakan pola ini: ${right}`
         : left;
       paragraphs.push(ensureSentencePunctuation(spoken));
     } else if (blk.kind === 'angka') {
@@ -1569,11 +1575,13 @@ export function generateCleanVoText(script: StudioScript): string {
   }
 
   const cta = ensureSentencePunctuation(stripVoPrefixes(script.cta));
-  if (cta && !/cek caption atau deskripsi ya/i.test(cta)) {
+  const isDefaultIdCta = /cek caption|cek komentar|deskripsi ya/i.test(cta);
+  const isAlreadyClosing = /check the caption|cek caption atau deskripsi ya/i.test(cta);
+  if (cta && !isAlreadyClosing && !(isEn && isDefaultIdCta)) {
     paragraphs.push(cta);
   }
 
-  paragraphs.push('Cek caption atau deskripsi ya!');
+  paragraphs.push(closingCta);
   return paragraphs.join('\n\n');
 }
 
@@ -1752,26 +1760,59 @@ export function buildProductTimelinePlan(
   };
 }
 
-export function generateProductCleanVoText(config: ProductAffiliateConfig): string {
+export function generateProductCleanVoText(
+  config: ProductAffiliateConfig,
+  lang: 'id' | 'en' = 'id'
+): string {
+  const isEn = lang === 'en';
+  const closingCta = isEn
+    ? 'Check the caption or description below!'
+    : 'Cek caption atau deskripsi ya!';
   const parts: string[] = [];
+
   if (config.productName.trim()) {
     parts.push(ensureSentencePunctuation(config.productName));
   }
   const cmp = parseProductValueCompare(config.valueCompare);
   if (cmp && cmp.oldVal && cmp.newVal) {
-    parts.push(ensureSentencePunctuation(`Kini hadir peningkatan dari ${cmp.oldVal} menjadi ${cmp.newVal}`));
+    parts.push(
+      ensureSentencePunctuation(
+        isEn
+          ? `Now upgraded from ${cmp.oldVal} to ${cmp.newVal}`
+          : `Kini hadir peningkatan dari ${cmp.oldVal} menjadi ${cmp.newVal}`
+      )
+    );
   } else if (cmp?.newVal) {
     parts.push(ensureSentencePunctuation(cmp.newVal));
   }
   if (config.pricePromo.trim()) {
-    parts.push(ensureSentencePunctuation(`Tersedia dengan promo ${config.pricePromo}`));
+    parts.push(
+      ensureSentencePunctuation(
+        isEn
+          ? `Available now with ${config.pricePromo}`
+          : `Tersedia dengan promo ${config.pricePromo}`
+      )
+    );
   }
   const highlights = parseProductHighlights(config.highlights);
   highlights.forEach((h) => parts.push(ensureSentencePunctuation(h)));
-  if (config.ctaLink.trim() && !/cek caption atau deskripsi ya/i.test(config.ctaLink)) {
-    parts.push(ensureSentencePunctuation(`Langsung pesan sekarang melalui ${config.ctaLink}`));
+
+  const ctaLink = config.ctaLink.trim();
+  const isDefaultIdCta = /keranjang kuning|cek bio|cek caption|deskripsi ya/i.test(ctaLink);
+  if (ctaLink && !/cek caption atau deskripsi ya|check the caption/i.test(ctaLink)) {
+    if (isEn) {
+      parts.push(
+        ensureSentencePunctuation(
+          isDefaultIdCta
+            ? 'Tap the link in bio or description to order now'
+            : `Order directly via ${ctaLink}`
+        )
+      );
+    } else {
+      parts.push(ensureSentencePunctuation(`Langsung pesan sekarang melalui ${ctaLink}`));
+    }
   }
-  parts.push('Cek caption atau deskripsi ya!');
+  parts.push(closingCta);
   return parts.join('\n\n');
 }
 

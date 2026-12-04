@@ -221,8 +221,9 @@ export default function App() {
       productConfig,
       productImages,
       brandTheme,
+      lang,
     }),
-    [studioMode, productConfig, productImages, brandTheme]
+    [studioMode, productConfig, productImages, brandTheme, lang]
   );
 
   const handleApplyQuickPaste = () => {
@@ -265,8 +266,8 @@ export default function App() {
   const handleCopyVoScript = async () => {
     const pureVo =
       studioMode === 'product'
-        ? generateProductCleanVoText(productConfig)
-        : generateCleanVoText(activeScript);
+        ? generateProductCleanVoText(productConfig, lang)
+        : generateCleanVoText(activeScript, lang);
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(pureVo);
@@ -442,7 +443,8 @@ export default function App() {
         archetype,
         (p) => setExportProgress(p),
         controller.signal,
-        brandTheme
+        brandTheme,
+        lang
       );
       const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
       const ratioTag = ratio === '9:16' ? '9x16' : '16x9';
@@ -604,6 +606,7 @@ export default function App() {
           {/* 2. Mode Workspace: Education | Product / Affiliate | Teks Siap Posting */}
           {rightTab === 'posting' ? (
             <PostingPackPanel
+              lang={lang}
               sourceMode={studioMode}
               script={activeScript}
               productConfig={productConfig}

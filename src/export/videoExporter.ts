@@ -38,6 +38,7 @@ export interface ExportRenderOptions {
   productConfig?: ProductAffiliateConfig;
   productImages?: Record<string, HTMLImageElement>;
   brandTheme?: ResolvedBrandTheme;
+  lang?: 'id' | 'en';
 }
 
 export interface Mp4ExportResult {
@@ -938,10 +939,11 @@ export async function exportSinglePackageZip(
     isProduct && renderOpts?.productConfig
       ? generateProductSyncedSrt(renderOpts.productConfig, plan)
       : generateSyncedSrt(script, plan);
+  const activeLang = renderOpts?.lang ?? 'id';
   const voText =
     isProduct && renderOpts?.productConfig
-      ? generateProductCleanVoText(renderOpts.productConfig)
-      : generateCleanVoText(script);
+      ? generateProductCleanVoText(renderOpts.productConfig, activeLang)
+      : generateCleanVoText(script, activeLang);
   const sfxStereoWav = encodeStereoWav(renderFullFoleyTrack(plan, 48000), 48000);
 
   const entries: ZipEntryInput[] = [
@@ -983,7 +985,8 @@ export async function exportBatchToZip(
   archetype: MotionArchetypeId = 'AUTO',
   onProgress?: (progress: ExportProgress) => void,
   signal?: AbortSignal,
-  brandTheme?: ResolvedBrandTheme
+  brandTheme?: ResolvedBrandTheme,
+  lang: 'id' | 'en' = 'id'
 ): Promise<Blob> {
   if (items.length === 0) {
     throw new Error('Tidak ada naskah valid untuk dirender.');
@@ -1045,7 +1048,7 @@ export async function exportBatchToZip(
       exportVerticalSafeCoverPng('yt_shorts', styledScript, renderOpts),
     ]);
     const srtText = generateSyncedSrt(styledScript, plan);
-    const voText = generateCleanVoText(styledScript);
+    const voText = generateCleanVoText(styledScript, lang);
     const sfxStereoWav = encodeStereoWav(renderFullFoleyTrack(plan, 48000), 48000);
 
     entries.push({ path: `${coverFolder}/${item.slug}-${coverSuffix}.png`, data: coverPng });
