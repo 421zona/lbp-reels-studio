@@ -2,6 +2,43 @@
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      (function () {
+        // Ignore sanitized cross-origin noise (extensions / external frames) that carries no filename, line, or Error object;
+        // real same-origin app errors always include filename/lineno/error and remain fully visible.
+        window.addEventListener(
+          'error',
+          function (event) {
+            if (
+              event &&
+              event.message === 'Script error.' &&
+              !event.filename &&
+              event.lineno === 0 &&
+              !event.error
+            ) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+        try {
+          if (window.self !== window.top) {
+            window.goatcounter = Object.assign(window.goatcounter || {}, {
+              no_onload: true,
+              no_events: true,
+            });
+          } else {
+            void window.localStorage;
+          }
+        } catch (_err) {
+          window.goatcounter = Object.assign(window.goatcounter || {}, {
+            no_onload: true,
+            no_events: true,
+          });
+        }
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>LBP Reels Studio — @learningbyprompting</title>
     <meta
@@ -36,10 +73,10 @@
       rel="stylesheet"
     />
     <script data-goatcounter="https://lbp-reels-studio.goatcounter.com/count"
-        async src="//gc.zgo.at/count.js"></script>
+        async src="https://gc.zgo.at/count.js" crossorigin="anonymous"></script>
   </head>
   <body class="bg-[#f6f5f1] text-[#0a0f1e] antialiased selection:bg-[#c9a84c]/30 selection:text-[#0a0f1e]">
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script type="module" crossorigin src="/src/main.tsx"></script>
   </body>
 </html>

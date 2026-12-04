@@ -69,6 +69,7 @@ export function initPrivacyAnalytics(): void {
 export function trackStudioEvent(event: StudioAnalyticsEvent, detail?: string): void {
   if (typeof window === 'undefined') return;
   try {
+    if (window.self !== window.top) return;
     const device = detectDeviceCategory();
     const path = detail
       ? `event/${event}/${device}/${detail}`

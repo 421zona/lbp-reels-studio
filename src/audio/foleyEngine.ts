@@ -342,15 +342,102 @@ function microVariation(seedIndex: number): { pitchRate: number; pan: number } {
 }
 
 /**
+ * Resolves the single authoritative 0.35s True Digital Silence Drop window:
+ * - NEVER placed inside the first 3.0 seconds (opening 0.0-3.0s stays lively and tactile).
+ * - Placed strictly right before the primary PROMPT: block (Education Mode) or
+ *   Main Offer block (Product/Affiliate Mode: product_upgrade / final offer slide).
+ * - Falls back to the first explicit HENING: block (> 3.0s) only if no PROMPT: block exists.
+ */
+function resolveEffectiveSilenceDrops(
+  plan: TimelinePlan
+): Array<{ startSec: number; endSec: number; blockId: string; isBeforeTarget: boolean }> {
+  const dropDur = VIDEO_SPEC.heningDropSec; // 0.35s
+
+  // 1. Education Mode: strictly right before the primary PROMPT: block
+  const promptSeg = plan.segments.find(
+    (s) =>
+      s.kind === 'block' &&
+      s.startSec >= 3.0 + dropDur &&
+      (s.block?.kind === 'prompt' ||
+        s.motionComponent === 'd_prompt_terminal' ||
+        s.motionComponent === 'd_keyboard_shortcut' ||
+        s.foleyProfile === 'prompt_type')
+  );
+  if (promptSeg) {
+    return [
+      {
+        startSec: Number((promptSeg.startSec - dropDur).toFixed(4)),
+        endSec: Number(promptSeg.startSec.toFixed(4)),
+        blockId: promptSeg.block?.id ?? promptSeg.id,
+        isBeforeTarget: true,
+      },
+    ];
+  }
+
+  // 2. Product / Affiliate Mode (Cinemagraph): right before Penawaran Utama (product_upgrade)
+  const upgradeSeg = plan.segments.find(
+    (s) => s.kind === 'product_upgrade' && s.startSec >= 3.0 + dropDur
+  );
+  if (upgradeSeg) {
+    return [
+      {
+        startSec: Number((upgradeSeg.startSec - dropDur).toFixed(4)),
+        endSec: Number(upgradeSeg.startSec.toFixed(4)),
+        blockId: upgradeSeg.id,
+        isBeforeTarget: true,
+      },
+    ];
+  }
+
+  // 3. Product / Affiliate Mode (Multi-Slide): right before the final Main Offer slide
+  const productSlides = plan.segments.filter(
+    (s) => s.kind === 'product_slide' && s.startSec >= 3.0 + dropDur
+  );
+  if (productSlides.length > 0) {
+    const mainOfferSlide = productSlides[productSlides.length - 1];
+    return [
+      {
+        startSec: Number((mainOfferSlide.startSec - dropDur).toFixed(4)),
+        endSec: Number(mainOfferSlide.startSec.toFixed(4)),
+        blockId: mainOfferSlide.id,
+        isBeforeTarget: true,
+      },
+    ];
+  }
+
+  // 4. Fallback for Education scripts without PROMPT: keep only the first explicit HENING: block (> 3.0s)
+  const heningSeg = plan.segments.find(
+    (s) => s.kind === 'block' && s.startSec >= 3.0 && s.block?.kind === 'hening'
+  );
+  if (heningSeg) {
+    return [
+      {
+        startSec: Number(heningSeg.startSec.toFixed(4)),
+        endSec: Number(Math.min(heningSeg.endSec, heningSeg.startSec + dropDur).toFixed(4)),
+        blockId: heningSeg.block?.id ?? heningSeg.id,
+        isBeforeTarget: false,
+      },
+    ];
+  }
+
+  return [];
+}
+
+/**
  * Generates the exact synced FoleyCue list for any TimelinePlan (15s to 300s).
  * Rules:
- * - Swept Air Whoosh (195ms) is STRICTLY reserved for curtain transitions (wipe_in, chapter, outro)
- *   so there is NEVER repeating wind/hiss during body cards!
+ * - Opening 00:00.0 - 00:03.0 NEVER stays silent (both Education & Product/Affiliate modes):
+ *   1) Crisp Mechanical Switch Click ('snap') right at 00:00.05 on screen appearance.
+ *   2) Rhythmic soft typewriter keypress ticks (0.18-0.25s spacing) + subtle Paper Slide ('flick')
+ *      across 00:00.4 - 00:02.4 following Hook keywords.
+ *   3) Short transition Whoosh right at 00:02.6 (or Multi-Slide wipe_in curtain).
+ * - Swept Air Whoosh (195ms) is STRICTLY reserved for curtain/scene transitions (zero repeating hiss).
  * - All gains are calibrated for crisp smartphone speaker presence (-10 dB to -12 dB, peak ~0.65..0.78).
- * - Strictly enforces 0.35s True-Silence Drop windows on HENING: & Auto-Sync warning blocks.
+ * - True Digital Silence Drop (0.35s) appears ONLY right before the PROMPT / Main Offer block.
  */
 export function buildFoleyCuesForPlan(plan: TimelinePlan): FoleyCue[] {
   const cues: FoleyCue[] = [];
+  const effectiveDrops = resolveEffectiveSilenceDrops(plan);
   let cueCounter = 1;
 
   const pushCue = (timeSec: number, soundId: FoleySoundId, label: string, gain: number) => {
@@ -365,9 +452,60 @@ export function buildFoleyCuesForPlan(plan: TimelinePlan): FoleyCue[] {
     });
   };
 
+  // Natural non-robotic 0.20-0.23s typewriter cadence (strictly inside 0.18-0.25s)
+  const hookTickIntervals = [0.22, 0.21, 0.23, 0.2, 0.22, 0.21, 0.23, 0.21, 0.22];
+
+  const scheduleOpeningHookFoley = (startSec: number, endSec: number, openLabel: string) => {
+    // 1) Firm opening tactile click right at 00:00.05
+    pushCue(startSec + 0.05, 'snap', openLabel, 0.96);
+
+    // 2) Soft rhythmic typewriter keypress ticks across 00:00.4 -> 00:02.4 (or segment end)
+    const maxTickTime = Math.min(startSec + 2.4, endSec - 0.14);
+    let cursor = startSec + 0.42;
+    let tickIdx = 0;
+    while (cursor <= maxTickTime) {
+      pushCue(
+        Number(cursor.toFixed(3)),
+        'keypress',
+        tickIdx === 0 ? 'Ritme Ketik Kata Kunci Hook' : 'Keypress Halus Hook',
+        tickIdx % 2 === 0 ? 0.72 : 0.6
+      );
+      const step = hookTickIntervals[tickIdx % hookTickIntervals.length];
+      cursor += step;
+      tickIdx += 1;
+    }
+
+    // Subtle editorial Paper Slide / Flick accent mid-Hook
+    const midFlick = startSec + 1.28;
+    if (midFlick < endSec - 0.22) {
+      pushCue(midFlick, 'flick', 'Paper Slide Lembut Hook', 0.72);
+    }
+  };
+
   for (const seg of plan.segments) {
-    if (seg.kind === 'wipe_in') {
-      pushCue(seg.startSec, 'whoosh', 'Gold-Edge Curtain Wipe', 0.92);
+    if (seg.kind === 'hook') {
+      scheduleOpeningHookFoley(seg.startSec, seg.endSec, 'Foley Pembuka Layar Awal');
+    } else if (seg.kind === 'product_hook') {
+      scheduleOpeningHookFoley(seg.startSec, seg.endSec, 'Foley Pembuka Hero Produk');
+    } else if (seg.kind === 'product_intro') {
+      // Cinemagraph 0.0 - 1.3s: crisp opening switch click at 0.05s + soft keypress rhythm leading into decode
+      pushCue(seg.startSec + 0.05, 'snap', 'Foley Pembuka Cinemagraph', 0.96);
+      const introTicks = [0.42, 0.64, 0.85, 1.07];
+      introTicks.forEach((t, idx) => {
+        if (t < seg.endSec - 0.12) {
+          pushCue(
+            t,
+            'keypress',
+            idx === 0 ? 'Ritme Pembuka Produk' : 'Keypress Halus Produk',
+            idx % 2 === 0 ? 0.7 : 0.58
+          );
+        }
+      });
+      if (seg.startSec + 1.18 < seg.endSec - 0.04) {
+        pushCue(seg.startSec + 1.18, 'flick', 'Paper Slide Pembuka Produk', 0.72);
+      }
+    } else if (seg.kind === 'wipe_in') {
+      pushCue(seg.startSec, 'whoosh', 'Gold-Edge Curtain Wipe', 0.9);
       pushCue(seg.endSec, 'thud', 'Tubuh Edukasi Mendarat', 0.94);
     } else if (seg.kind === 'chapter') {
       pushCue(seg.startSec, 'whoosh', `Pembatas Bab 0${seg.chapterNumber ?? 2}`, 0.9);
@@ -382,27 +520,39 @@ export function buildFoleyCuesForPlan(plan: TimelinePlan): FoleyCue[] {
       const dur = seg.endSec - seg.startSec;
       const comp = seg.motionComponent;
       const profile = seg.foleyProfile;
+      const hasDropAtBlockStart = effectiveDrops.some(
+        (d) => !d.isBeforeTarget && d.blockId === blk.id && Math.abs(d.startSec - seg.startSec) < 0.05
+      );
       const hasDrop = Boolean(seg.hasAutoSilenceDrop || blk.kind === 'hening');
 
       if (hasDrop || profile === 'warning_drop') {
-        // STRICT TRUE-SILENCE DROP (0.35s) -> Firm Low Tactile Thud (75ms) right on Stamp -7° / Red Strike impact!
-        const impactAt = seg.startSec + VIDEO_SPEC.heningDropSec;
+        // Delay impact by 0.35s ONLY when this block owns the active True-Silence Drop window
+        const impactAt = hasDropAtBlockStart
+          ? seg.startSec + VIDEO_SPEC.heningDropSec
+          : seg.startSec + 0.05;
         if (impactAt < seg.endSec) {
-          pushCue(impactAt, 'thud', 'Hentakan Klimaks / Stempel -7° (Pasca Hening 0.35d)', 1.0);
+          pushCue(
+            impactAt,
+            'thud',
+            hasDropAtBlockStart
+              ? 'Hentakan Klimaks / Stempel -7° (Pasca Hening 0.35d)'
+              : 'Hentakan Klimaks / Stempel -7°',
+            1.0
+          );
         }
         const followSnap = impactAt + 0.24;
         if (comp === 'a_wrong_strikethrough_stamp' && followSnap < seg.endSec - 0.15) {
           pushCue(followSnap, 'snap', 'Kunci Koreksi Pola', 0.9);
         }
       } else if (comp === 'd_keyboard_shortcut') {
-        pushCue(seg.startSec + 0.04, 'flick', 'Shortcut Switcher Muncul', 0.88);
+        pushCue(seg.startSec + 0.02, 'flick', 'Shortcut Switcher Muncul', 0.92);
         pushCue(seg.startSec + 0.38, 'keypress', 'Tombol Ctrl', 0.94);
         pushCue(seg.startSec + 0.45, 'keypress', 'Tombol K', 0.98);
         if (seg.startSec + 0.58 < seg.endSec - 0.1) {
           pushCue(seg.startSec + 0.58, 'snap', 'Command Palette Terbuka', 0.96);
         }
       } else if (profile === 'prompt_type' || comp === 'd_prompt_terminal' || blk.kind === 'prompt') {
-        pushCue(seg.startSec + 0.04, 'flick', 'Kartu Terminal PROMPT:', 0.9);
+        pushCue(seg.startSec + 0.02, 'flick', 'Kartu Terminal PROMPT: (Pasca Hening 0.35d)', 0.94);
         // Clean, rhythmic, non-noisy mechanical key taps (6-9 crisp taps, zero continuous hiss)
         const typingSpan = Math.min(dur * 0.65, 2.2);
         const keyCount = Math.max(5, Math.min(9, Math.floor(blk.primary.length / 8)));
@@ -466,19 +616,26 @@ export function buildFoleyCuesForPlan(plan: TimelinePlan): FoleyCue[] {
         }
       }
     } else if (seg.kind === 'product_decode') {
-      // Cinemagraph 1.3s-2.6s: Kinetic Text Decode / Scramble synced with Keyboard & Paper Flick Foley
-      const keyCount = 6;
-      const span = Math.max(0.4, (seg.endSec - seg.startSec) * 0.72);
-      for (let k = 0; k < keyCount; k++) {
-        const kt = seg.startSec + (k / keyCount) * span;
-        pushCue(kt, 'keypress', k === 0 ? 'Kinetic Text Decode' : 'Decode Key', k % 2 === 0 ? 0.92 : 0.78);
-      }
-      pushCue(Math.max(seg.startSec + 0.1, seg.endSec - 0.18), 'flick', 'Kunci Judul Produk', 0.94);
+      // Cinemagraph 1.3s-2.6s: Kinetic Text Decode / Scramble synced with 0.21-0.22s keypress rhythm
+      const decodeTicks = [1.3, 1.51, 1.72, 1.94, 2.15, 2.37];
+      decodeTicks.forEach((t, k) => {
+        if (t >= seg.startSec && t < seg.endSec - 0.14) {
+          pushCue(
+            t,
+            'keypress',
+            k === 0 ? 'Kinetic Text Decode' : 'Decode Key',
+            k % 2 === 0 ? 0.78 : 0.66
+          );
+        }
+      });
+      pushCue(Math.max(seg.startSec + 0.1, seg.endSec - 0.16), 'flick', 'Kunci Judul Produk', 0.92);
     } else if (seg.kind === 'product_showcase') {
-      pushCue(seg.startSec + 0.15, 'flick', 'Sorotan Foto Produk', 0.86);
+      // Short transition Whoosh right at 00:02.6 leading into product focus
+      pushCue(seg.startSec, 'whoosh', 'Transisi Fokus Produk', 0.86);
+      pushCue(seg.startSec + 0.28, 'flick', 'Sorotan Foto Produk', 0.86);
     } else if (seg.kind === 'product_upgrade') {
-      // Cinemagraph 6.0s-12.5s: Spec/Value Upgrade strike -> jumbo new value -> promo + 2 corner badges
-      pushCue(seg.startSec + 0.05, 'flick', 'Blok Spec / Value Upgrade', 0.92);
+      // Cinemagraph 6.0s-12.5s (Penawaran Utama after 0.35s True Digital Silence):
+      pushCue(seg.startSec + 0.02, 'flick', 'Blok Spec / Value Upgrade', 0.94);
       pushCue(seg.startSec + 0.55, 'thud', 'Coret Nilai Lama', 0.94);
       pushCue(seg.startSec + 1.1, 'snap', 'Nilai Baru Jumbo Terkunci', 1.0);
       if (seg.startSec + 2.1 < seg.endSec - 0.2) {
@@ -505,11 +662,11 @@ export function buildFoleyCuesForPlan(plan: TimelinePlan): FoleyCue[] {
     }
   }
 
-  // Strictly drop any cue inside a 0.35s True-Silence Drop window
+  // Strictly drop any cue overlapping the single 0.35s True-Silence Drop window
   return cues
     .filter((cue) => {
-      for (const drop of plan.silenceDrops) {
-        if (cue.timeSec >= drop.startSec && cue.timeSec < drop.endSec - 0.004) {
+      for (const drop of effectiveDrops) {
+        if (cue.timeSec >= drop.startSec - 0.04 && cue.timeSec < drop.endSec - 0.004) {
           return false;
         }
       }
@@ -520,7 +677,7 @@ export function buildFoleyCuesForPlan(plan: TimelinePlan): FoleyCue[] {
 
 /**
  * Enforces mathematical 0.0 True Digital Silence outside active Foley windows
- * and inside every 0.35s silence drop, eliminating any residual noise floor or filter dust.
+ * and inside the authoritative 0.35s silence drop, eliminating any residual noise floor or filter dust.
  */
 function enforceTrueDigitalSilence(
   samples: Float32Array,
@@ -532,6 +689,7 @@ function enforceTrueDigitalSilence(
   const n = samples.length;
   const windowStartSample = Math.round(windowStartSec * sampleRate);
   const activeMask = new Uint8Array(n);
+  const effectiveDrops = resolveEffectiveSilenceDrops(plan);
 
   // Mark strictly the active transient spans for each scheduled cue
   const marginSamples = Math.round(sampleRate * 0.004);
@@ -564,8 +722,8 @@ function enforceTrueDigitalSilence(
     }
   }
 
-  // Strictly enforce absolute digital zero (0.0) across every 0.35s True-Silence Drop window
-  for (const drop of plan.silenceDrops) {
+  // Strictly enforce absolute digital zero (0.0) across the authoritative 0.35s True-Silence Drop window
+  for (const drop of effectiveDrops) {
     const zStart = Math.max(0, Math.round(drop.startSec * sampleRate) - windowStartSample);
     const zEnd = Math.min(n, Math.round(drop.endSec * sampleRate) - windowStartSample);
     for (let i = zStart; i < zEnd; i++) {
