@@ -1,0 +1,647 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Archive,
+  Check,
+  Copy,
+  Download,
+  SlidersHorizontal,
+  Upload,
+  X,
+} from 'lucide-react';
+import { isIOSSafariDevice, trackStudioEvent } from './analytics/privacyAnalytics';
+import { AdvancedDrawer } from './components/AdvancedDrawer';
+import { BatchDrawer } from './components/BatchDrawer';
+import { CoverPreviewModal } from './components/CoverPreviewModal';
+import { PWAInstallBanner } from './components/PWAInstallBanner';
+import { ReelsPreviewStage } from './components/ReelsPreviewStage';
+import {
+  exportBatchToZip,
+  exportCoverOrThumbnailPng,
+  ExportProgress,
+  exportSinglePackageZip,
+  exportVideoToMp4,
+  triggerBrowserDownload,
+} from './export/videoExporter';
+import { getInitialLang, persistLang, StudioLang, TRANSLATIONS } from './i18n/translations';
+import {
+  AspectRatioId,
+  BatchScriptItem,
+  buildTimelinePlan,
+  checkHookJargon,
+  DEFAULT_V2_SCRIPT_TEXT,
+  DurationPresetId,
+  formatTimecode,
+  generateCleanVoText,
+  MotionArchetypeId,
+  parseSingleScriptText,
+  parseUploadedScriptFile,
+  SAMPLE_WEEKLY_TXT_V2,
+  slugifyFilename,
+  StudioScript,
+  VIDEO_SPEC,
+} from './types/studio';
+
+interface StudioNotice {
+  type: 'success' | 'error';
+  message: string;
+}
+
+interface CoverModalState {
+  url: string;
+  blob: Blob;
+  filename: string;
+}
+
+export default function App() {
+  const [lang, setLang] = useState<StudioLang>(() => getInitialLang());
+  const t = TRANSLATIONS[lang];
+
+  const [ratio, setRatio] = useState<AspectRatioId>('9:16');
+  const [durationPreset, setDurationPreset] = useState<DurationPresetId>('auto');
+  const [archetype, setArchetype] = useState<MotionArchetypeId>('AUTO');
+
+  const [appliedSingleText, setAppliedSingleText] = useState<string>(DEFAULT_V2_SCRIPT_TEXT);
+  const [draftPasteText, setDraftPasteText] = useState<string>(DEFAULT_V2_SCRIPT_TEXT);
+  const [rawBatchText, setRawBatchText] = useState<string>(SAMPLE_WEEKLY_TXT_V2);
+  const [batchPreviewItem, setBatchPreviewItem] = useState<BatchScriptItem | null>(null);
+  const [seekRequestSec, setSeekRequestSec] = useState<number | null>(null);
+
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
+  const [batchOpen, setBatchOpen] = useState<boolean>(false);
+  const [isDraggingFile, setIsDraggingFile] = useState<boolean>(false);
+  const [voCopied, setVoCopied] = useState<boolean>(false);
+
+  const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
+  const [notice, setNotice] = useState<StudioNotice | null>(null);
+  const [coverModal, setCoverModal] = useState<CoverModalState | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    persistLang(lang);
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = lang;
+    }
+  }, [lang]);
+
+  useEffect(() => {
+    return () => {
+      if (coverModal?.url) URL.revokeObjectURL(coverModal.url);
+    };
+  }, [coverModal]);
+
+  const parsedSingleScript = useMemo(
+    () => ({ ...parseSingleScriptText(appliedSingleText), archetype }),
+    [appliedSingleText, archetype]
+  );
+
+  const activeScript: StudioScript = batchPreviewItem
+    ? { ...batchPreviewItem.script, archetype }
+    : parsedSingleScript;
+
+  const activePlan = useMemo(
+    () => buildTimelinePlan(activeScript, durationPreset),
+    [activeScript, durationPreset]
+  );
+
+  const hookJargon = useMemo(() => checkHookJargon(activeScript.hook), [activeScript.hook]);
+
+  const previewLabel = batchPreviewItem
+    ? `Batch #${String(batchPreviewItem.index).padStart(2, '0')} · ${formatTimecode(activePlan.totalDurationSec)}`
+    : `${activeScript.tagPill} · ${formatTimecode(activePlan.totalDurationSec)}`;
+
+  const handleApplyQuickPaste = () => {
+    setAppliedSingleText(draftPasteText);
+    setBatchPreviewItem(null);
+    setNotice({ type: 'success', message: t.appliedNotice });
+  };
+
+  const handleSyncScriptFromDrawer = (nextRaw: string) => {
+    setAppliedSingleText(nextRaw);
+    setDraftPasteText(nextRaw);
+    setBatchPreviewItem(null);
+  };
+
+  const handleUploadFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const content = await file.text();
+      const result = parseUploadedScriptFile(file.name, content);
+      if (result.mode === 'batch' && result.batchText) {
+        setRawBatchText(result.batchText);
+        setBatchPreviewItem(null);
+        setBatchOpen(true);
+      } else if (result.singleText) {
+        setAppliedSingleText(result.singleText);
+        setDraftPasteText(result.singleText);
+        setBatchPreviewItem(null);
+      }
+      setNotice({ type: 'success', message: result.summary });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Gagal membaca file naskah.',
+      });
+    }
+  };
+
+  const handleCopyVoScript = async () => {
+    const pureVo = generateCleanVoText(activeScript);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(pureVo);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = pureVo;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setVoCopied(true);
+      setTimeout(() => setVoCopied(false), 1800);
+      setNotice({ type: 'success', message: t.voCopiedNotice });
+      trackStudioEvent('salin-naskah-vo');
+    } catch {
+      setNotice({ type: 'error', message: 'Gagal menyalin ke clipboard.' });
+    }
+  };
+
+  const handleDownloadSampleTxt = () => {
+    const blob = new Blob([SAMPLE_WEEKLY_TXT_V2], { type: 'text/plain;charset=utf-8' });
+    triggerBrowserDownload(blob, 'contoh-naskah-mingguan-lbp.txt');
+  };
+
+  const handleCancelExport = () => {
+    abortControllerRef.current?.abort();
+  };
+
+  const handleDownloadMp4 = async () => {
+    if (isExporting) return;
+    trackStudioEvent('unduh-mp4', ratio);
+    setNotice(null);
+    setIsExporting(true);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setExportProgress({
+      phase: 'init',
+      percent: 1,
+      label: `Menyiapkan render ${ratio} (${activePlan.totalFrames} frame)…`,
+    });
+
+    try {
+      const res = await exportVideoToMp4(
+        activeScript,
+        activePlan,
+        ratio,
+        (p) => setExportProgress(p),
+        controller.signal
+      );
+      const slug = slugifyFilename(activeScript.hook, 'lbp-studio');
+      const ratioTag = ratio === '9:16' ? '9x16' : '16x9';
+      const durTag = `${Math.round(activePlan.totalDurationSec)}s`;
+      const filename = `lbp-${ratioTag}-${durTag}-${slug}.${res.extension}`;
+      triggerBrowserDownload(res.blob, filename);
+
+      setNotice({
+        type: 'success',
+        message:
+          res.engine === 'mediarecorder'
+            ? `${t.mp4SafariFallbackNotice} (${filename})`
+            : res.audioNote || `${t.mp4SuccessNotice} (${filename})`,
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Gagal mengekspor video.',
+      });
+    } finally {
+      abortControllerRef.current = null;
+      setIsExporting(false);
+      setTimeout(() => setExportProgress(null), 1500);
+    }
+  };
+
+  const handleDownloadCover = async () => {
+    if (isExporting) return;
+    setNotice(null);
+    try {
+      const pngBlob = await exportCoverOrThumbnailPng(activeScript, activePlan, ratio);
+      const slug = slugifyFilename(activeScript.hook, 'lbp-studio');
+      const filename =
+        ratio === '9:16' ? `lbp-cover-4x5-${slug}.png` : `lbp-thumbnail-16x9-${slug}.png`;
+
+      // On iOS/iPadOS Safari open long-press Save-to-Photos preview modal automatically;
+      // on desktop download immediately while keeping modal clean for Safari users
+      if (isIOSSafariDevice()) {
+        if (coverModal?.url) URL.revokeObjectURL(coverModal.url);
+        const url = URL.createObjectURL(pngBlob);
+        setCoverModal({ url, blob: pngBlob, filename });
+      } else {
+        triggerBrowserDownload(pngBlob, filename);
+        setNotice({ type: 'success', message: `${t.coverSuccessNotice} (${filename})` });
+      }
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Gagal membuat gambar PNG.',
+      });
+    }
+  };
+
+  const handleDownloadSingleZip = async () => {
+    if (isExporting) return;
+    trackStudioEvent('unduh-zip', ratio);
+    setNotice(null);
+    setIsExporting(true);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setExportProgress({
+      phase: 'init',
+      percent: 1,
+      label: 'Menyiapkan paket lengkap .ZIP (MP4 + Cover + .SRT + VO)…',
+    });
+
+    try {
+      const { blob, filename } = await exportSinglePackageZip(
+        activeScript,
+        activePlan,
+        ratio,
+        (p) => setExportProgress(p),
+        controller.signal
+      );
+      triggerBrowserDownload(blob, filename);
+      setNotice({ type: 'success', message: `${t.zipSuccessNotice} (${filename})` });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Gagal membuat paket .ZIP.',
+      });
+    } finally {
+      abortControllerRef.current = null;
+      setIsExporting(false);
+      setTimeout(() => setExportProgress(null), 1500);
+    }
+  };
+
+  const handleRenderBatchZip = async (items: BatchScriptItem[]) => {
+    if (isExporting || items.length === 0) return;
+    trackStudioEvent('batching-1-pekan', `${items.length}v-${ratio}`);
+    setNotice(null);
+    setIsExporting(true);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setExportProgress({
+      phase: 'init',
+      percent: 1,
+      label: `Memulai Batching 1 Pekan (${items.length} video · MP4 + PNG + .SRT + VO)…`,
+    });
+
+    try {
+      const zipBlob = await exportBatchToZip(
+        items,
+        ratio,
+        durationPreset,
+        archetype,
+        (p) => setExportProgress(p),
+        controller.signal
+      );
+      const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const ratioTag = ratio === '9:16' ? '9x16' : '16x9';
+      const filename = `lbp-batch-${items.length}video-${ratioTag}-${stamp}.zip`;
+      triggerBrowserDownload(zipBlob, filename);
+      setNotice({ type: 'success', message: `${t.zipSuccessNotice} (${filename})` });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Gagal merender batch .ZIP.',
+      });
+    } finally {
+      abortControllerRef.current = null;
+      setIsExporting(false);
+      setTimeout(() => setExportProgress(null), 1600);
+    }
+  };
+
+  return (
+    <div className="min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden bg-[#f6f5f1] text-[#0a0f1e]">
+      <div className="mx-auto grid h-full max-w-[1380px] grid-cols-1 lg:grid-cols-12 gap-5 px-4 sm:px-6 py-4">
+        {/* LEFT COLUMN: 9:16 / 16:9 Canvas Preview + Primary Action Buttons */}
+        <section
+          className={`${
+            ratio === '16:9' ? 'lg:col-span-6' : 'lg:col-span-5'
+          } flex flex-col min-h-0 rounded-2xl border border-[#e3dfd5] bg-[#faf9f5] p-4`}
+        >
+          <ReelsPreviewStage
+            script={activeScript}
+            plan={activePlan}
+            ratio={ratio}
+            seekRequestSec={seekRequestSec}
+            isExporting={isExporting}
+            exportProgress={exportProgress}
+            t={t}
+            onDownloadMp4={handleDownloadMp4}
+            onDownloadCover={handleDownloadCover}
+            onDownloadZip={handleDownloadSingleZip}
+            onCancelExport={handleCancelExport}
+            previewLabel={previewLabel}
+          />
+        </section>
+
+        {/* RIGHT COLUMN — MODE HARIAN (Ultra-Clean, Zero Page Scroll) */}
+        <section
+          className={`${
+            ratio === '16:9' ? 'lg:col-span-6' : 'lg:col-span-7'
+          } flex flex-col justify-between gap-3.5 min-h-0 rounded-2xl border border-[#e3dfd5] bg-[#faf9f5] p-4 sm:p-5`}
+        >
+          {/* 1. Brand Header + PWA Install + Instant [ ID | EN ] Toggle */}
+          <header className="flex items-center justify-between gap-3 border-b border-[#e5e1d7] pb-3 shrink-0">
+            <div className="min-w-0">
+              <h1 className="text-lg font-bold tracking-tight text-[#0a0f1e] truncate">
+                {t.brandTitle}
+              </h1>
+              <p className="text-[11px] font-mono text-[#6d6a62] truncate">{t.brandSubtitle}</p>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <PWAInstallBanner t={t} />
+
+              {/* Instant Bilingual Switcher [ ID | EN ] */}
+              <div
+                role="group"
+                aria-label="Language switch"
+                className="inline-flex items-center rounded-lg border border-[#ddd8cd] bg-[#ebe7dd] p-0.5 font-mono text-xs font-semibold"
+              >
+                {(['id', 'en'] as StudioLang[]).map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => setLang(code)}
+                    className={`rounded-md px-2.5 py-1 uppercase transition-colors ${
+                      lang === code
+                        ? 'bg-[#0a0f1e] text-[#c9a84c]'
+                        : 'text-[#545b6b] hover:text-[#0a0f1e]'
+                    }`}
+                  >
+                    {code}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </header>
+
+          {/* Compact Inline Notice (only shown when active) */}
+          {notice && (
+            <div
+              role="status"
+              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-medium shrink-0 ${
+                notice.type === 'success'
+                  ? 'border-[#1e825c]/35 bg-[#1e825c]/[0.08] text-[#145c41]'
+                  : 'border-[#e84c4c]/40 bg-[#e84c4c]/[0.08] text-[#991b1b]'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {notice.type === 'success' ? (
+                  <Check className="h-3.5 w-3.5 text-[#1e825c] shrink-0" />
+                ) : (
+                  <AlertTriangle className="h-3.5 w-3.5 text-[#e84c4c] shrink-0" />
+                )}
+                <span className="truncate">{notice.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                aria-label={t.close}
+                className="rounded p-0.5 hover:bg-black/5 shrink-0"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* 2. Upload Dropzone + Quick Paste Box with Apply Button */}
+          <div className="flex flex-1 flex-col gap-3 min-h-0">
+            {/* Compact File Dropzone */}
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (!isExporting) setIsDraggingFile(true);
+              }}
+              onDragLeave={() => setIsDraggingFile(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDraggingFile(false);
+                if (isExporting) return;
+                void handleUploadFile(e.dataTransfer.files?.[0]);
+              }}
+              className={`flex items-center justify-between gap-3 rounded-xl border border-dashed px-3.5 py-2.5 transition-colors shrink-0 ${
+                isDraggingFile
+                  ? 'border-[#c9a84c] bg-[#c9a84c]/10'
+                  : 'border-[#cfc8ba] bg-white hover:border-[#0a0f1e]/50'
+              }`}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".txt,.md,.json,.csv,text/plain,text/markdown,application/json,text/csv"
+                className="hidden"
+                disabled={isExporting}
+                onChange={(e) => {
+                  void handleUploadFile(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#0a0f1e] truncate">{t.uploadTitle}</p>
+                <p className="text-[11px] text-[#6d6a62] truncate">{t.uploadHint}</p>
+              </div>
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a0f1e] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#192340] disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                <Upload className="h-3.5 w-3.5 text-[#c9a84c]" />
+                {t.chooseFile}
+              </button>
+            </div>
+
+            {/* Quick Paste Textarea + Terapkan */}
+            <div className="flex flex-1 flex-col gap-2 min-h-0">
+              <div className="flex items-center justify-between gap-2 shrink-0">
+                <label
+                  htmlFor="daily-quick-paste"
+                  className="text-xs font-bold text-[#0a0f1e]"
+                >
+                  {t.quickPasteTitle}
+                </label>
+                <button
+                  type="button"
+                  onClick={handleApplyQuickPaste}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a0f1e] px-3.5 py-1.5 text-xs font-semibold text-[#c9a84c] hover:bg-[#192340] transition-colors whitespace-nowrap"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  {t.applyQuickPaste}
+                </button>
+              </div>
+
+              <textarea
+                id="daily-quick-paste"
+                value={draftPasteText}
+                onChange={(e) => setDraftPasteText(e.target.value)}
+                placeholder={t.quickPastePlaceholder}
+                className="min-h-[140px] flex-1 w-full resize-none rounded-xl border border-[#ddd8cd] bg-white px-3.5 py-3 font-mono text-xs leading-relaxed text-[#0a0f1e] placeholder:text-[#9c9689] focus:border-[#0a0f1e] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* 3. Compact "Naskah Aktif" Card + 1-Click "Salin Naskah VO" & "Unduh Contoh .TXT" */}
+          <div className="rounded-xl border border-[#e3dfd5] bg-white p-3.5 space-y-2.5 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs font-bold text-[#0a0f1e] whitespace-nowrap">
+                  {t.activeScriptTitle}
+                </span>
+                <span className="font-mono text-[11px] tabular-nums text-[#6d6a62] truncate">
+                  {activeScript.blocks.length} {t.blocksLabel} · {formatTimecode(activePlan.totalDurationSec)} ·{' '}
+                  {VIDEO_SPEC.ratios[ratio].shortLabel}
+                </span>
+              </div>
+
+              {hookJargon.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setAdvancedOpen(true)}
+                  className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#b42318] hover:underline whitespace-nowrap shrink-0"
+                >
+                  <AlertTriangle className="h-3 w-3" />
+                  {t.qcWarnShort}
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#1e825c] whitespace-nowrap shrink-0">
+                  <Check className="h-3 w-3" />
+                  {t.qcPassedShort}
+                </span>
+              )}
+            </div>
+
+            <p className="line-clamp-2 text-xs font-medium text-[#0a0f1e] leading-snug">
+              {activeScript.hook}
+            </p>
+
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={handleCopyVoScript}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#f4f1ea] border border-[#ddd8cd] px-3 py-1.5 text-xs font-semibold text-[#0a0f1e] hover:bg-[#ebe5d8] transition-colors whitespace-nowrap"
+              >
+                {voCopied ? (
+                  <Check className="h-3.5 w-3.5 text-[#1e825c]" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 text-[#8c6d1f]" />
+                )}
+                {voCopied ? t.copiedVoScript : t.copyVoScript}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadSampleTxt}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#ddd8cd] bg-white px-3 py-1.5 text-xs font-medium text-[#545b6b] hover:bg-[#f4f1ea] hover:text-[#0a0f1e] transition-colors whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {t.downloadSampleTxt}
+              </button>
+            </div>
+          </div>
+
+          {/* 4. Bottom Dock: 2 Clean Buttons — "Batching 1 Pekan" & "Atur Lanjutan" */}
+          <div className="grid grid-cols-2 gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setBatchOpen(true)}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#0a0f1e] bg-white px-4 py-2.5 text-xs font-semibold text-[#0a0f1e] hover:bg-[#f4f1ea] transition-colors whitespace-nowrap"
+            >
+              <Archive className="h-4 w-4 text-[#8c6d1f]" />
+              {t.weeklyBatchBtn}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAdvancedOpen(true)}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0a0f1e] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#192340] transition-colors whitespace-nowrap"
+            >
+              <SlidersHorizontal className="h-4 w-4 text-[#c9a84c]" />
+              {t.advancedBtn}
+            </button>
+          </div>
+        </section>
+      </div>
+
+      {/* Hidden Slide-Over Sheet: "Atur Lanjutan" (3 Tabs) */}
+      <AdvancedDrawer
+        open={advancedOpen}
+        lang={lang}
+        t={t}
+        script={activeScript}
+        plan={activePlan}
+        ratio={ratio}
+        durationPreset={durationPreset}
+        archetype={archetype}
+        isExporting={isExporting}
+        onClose={() => setAdvancedOpen(false)}
+        onChangeRatio={setRatio}
+        onChangeDuration={setDurationPreset}
+        onChangeArchetype={setArchetype}
+        onUpdateScript={handleSyncScriptFromDrawer}
+        onJumpToTime={(sec) => setSeekRequestSec(sec + Math.random() * 0.0001)}
+      />
+
+      {/* Hidden Slide-Over Sheet: "Batching 1 Pekan" */}
+      <BatchDrawer
+        open={batchOpen}
+        rawBatchText={rawBatchText}
+        defaultTagPill={parsedSingleScript.tagPill}
+        ratio={ratio}
+        durationPreset={durationPreset}
+        isExporting={isExporting}
+        activePreviewIndex={batchPreviewItem?.index ?? null}
+        t={t}
+        onClose={() => setBatchOpen(false)}
+        onChangeBatchText={(next) => {
+          setRawBatchText(next);
+          setBatchPreviewItem(null);
+        }}
+        onPreviewBatchItem={(item) => {
+          setBatchPreviewItem(item);
+          setSeekRequestSec(0.5 + Math.random() * 0.0001);
+        }}
+        onRenderBatchZip={handleRenderBatchZip}
+      />
+
+      {/* Safari iOS/iPadOS Long-Press Save-to-Photos PNG Modal */}
+      <CoverPreviewModal
+        imageUrl={coverModal?.url ?? null}
+        filename={coverModal?.filename ?? ''}
+        ratio={ratio}
+        t={t}
+        onClose={() => {
+          if (coverModal?.url) URL.revokeObjectURL(coverModal.url);
+          setCoverModal(null);
+        }}
+        onDownload={() => {
+          if (coverModal) {
+            triggerBrowserDownload(coverModal.blob, coverModal.filename);
+          }
+        }}
+      />
+    </div>
+  );
+}
