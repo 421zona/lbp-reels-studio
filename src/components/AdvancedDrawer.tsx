@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import {
   encodeMonoWav,
+  encodeStereoWav,
   FOLEY_SPECS,
   foleyPlayer,
   FoleySoundId,
@@ -126,9 +127,9 @@ export function AdvancedDrawer({
   const handleDownloadFullWav = async () => {
     try {
       const master = await renderSharedMasterAudio(plan, VIDEO_SPEC.sampleRate);
-      const wav = encodeMonoWav(master.samples, master.sampleRate);
+      const wav = encodeStereoWav(master.samples, master.sampleRate);
       const durTag = `${Math.round(plan.totalDurationSec)}s`;
-      triggerBrowserDownload(wav, `lbp-true-silence-foley-${durTag}-44k1-mono.wav`);
+      triggerBrowserDownload(wav, `lbp-true-silence-foley-${durTag}-48k-stereo.wav`);
     } catch {
       // Ignore download failure in restricted preview frames
     }

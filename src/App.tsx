@@ -13,6 +13,7 @@ import { isIOSSafariDevice, trackStudioEvent } from './analytics/privacyAnalytic
 import { AdvancedDrawer } from './components/AdvancedDrawer';
 import { BatchDrawer } from './components/BatchDrawer';
 import { CoverPreviewModal } from './components/CoverPreviewModal';
+import { PostingPackPanel } from './components/PostingPackPanel';
 import { ProductModePanel } from './components/ProductModePanel';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { ReelsPreviewStage } from './components/ReelsPreviewStage';
@@ -70,6 +71,7 @@ export default function App() {
   const t = TRANSLATIONS[lang];
 
   const [studioMode, setStudioMode] = useState<StudioMode>('education');
+  const [rightTab, setRightTab] = useState<'education' | 'product' | 'posting'>('education');
   const [ratio, setRatio] = useState<AspectRatioId>('9:16');
   const [durationPreset, setDurationPreset] = useState<DurationPresetId>('auto');
   const [archetype, setArchetype] = useState<MotionArchetypeId>('AUTO');
@@ -248,6 +250,8 @@ export default function App() {
         setAppliedSingleText(result.singleText);
         setDraftPasteText(result.singleText);
         setBatchPreviewItem(null);
+        setStudioMode('education');
+        setRightTab('education');
       }
       setNotice({ type: 'success', message: result.summary });
     } catch (err) {
@@ -528,31 +532,35 @@ export default function App() {
             </div>
           </header>
 
-          {/* 1b. Compact Mode Switch: [ Edukasi / Teks ] | [ Produk / Affiliate ] */}
+          {/* 1b. Compact Mode Switch: [ Edukasi / Teks ] | [ Produk / Affiliate ] | [ Teks Siap Posting ] */}
           <div
             role="tablist"
             aria-label="Studio Mode"
-            className="grid grid-cols-2 gap-1 rounded-xl border border-[#ddd8cd] bg-[#ebe7dd] p-1 shrink-0"
+            className="grid grid-cols-3 gap-1 rounded-xl border border-[#ddd8cd] bg-[#ebe7dd] p-1 shrink-0"
           >
             {(
               [
                 { id: 'education', label: t.modeEducation },
                 { id: 'product', label: t.modeProduct },
-              ] as Array<{ id: StudioMode; label: string }>
+                { id: 'posting', label: lang === 'id' ? 'Teks Siap Posting' : 'Post Copy Pack' },
+              ] as const
             ).map((m) => {
-              const active = studioMode === m.id;
+              const active = rightTab === m.id;
               return (
                 <button
                   key={m.id}
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  disabled={isExporting}
+                  disabled={isExporting && m.id !== 'posting'}
                   onClick={() => {
-                    setStudioMode(m.id);
-                    setSeekRequestSec(m.id === 'product' ? 1.8 : 0.8);
+                    setRightTab(m.id);
+                    if (m.id === 'education' || m.id === 'product') {
+                      setStudioMode(m.id);
+                      setSeekRequestSec(m.id === 'product' ? 1.8 : 0.8);
+                    }
                   }}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap truncate ${
                     active
                       ? 'bg-[#0a0f1e] text-[#c9a84c] shadow-xs'
                       : 'text-[#545b6b] hover:text-[#0a0f1e]'
@@ -593,8 +601,14 @@ export default function App() {
             </div>
           )}
 
-          {/* 2. Mode Workspace: Education (Upload + Quick Paste) OR Product / Affiliate */}
-          {studioMode === 'education' ? (
+          {/* 2. Mode Workspace: Education | Product / Affiliate | Teks Siap Posting */}
+          {rightTab === 'posting' ? (
+            <PostingPackPanel
+              sourceMode={studioMode}
+              script={activeScript}
+              productConfig={productConfig}
+            />
+          ) : rightTab === 'education' ? (
             <div className="flex flex-1 flex-col gap-3 min-h-0">
               {/* Compact File Dropzone */}
               <div

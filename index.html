@@ -2,6 +2,10 @@
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://gc.zgo.at https://*.goatcounter.com blob:; connect-src 'self' https://*.goatcounter.com https://gc.zgo.at https://fonts.googleapis.com https://fonts.gstatic.com blob: data: ws: wss:; img-src 'self' data: blob: https://*.goatcounter.com https://gc.zgo.at; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; media-src 'self' blob: data:; worker-src 'self' blob:;"
+    />
     <script>
       (function () {
         // Ignore sanitized cross-origin noise (extensions / external frames) that carries no filename, line, or Error object;
@@ -39,6 +43,11 @@
         }
       })();
     </script>
+    <script
+      data-goatcounter="https://lbp-reels-studio.goatcounter.com/count"
+      async
+      src="//gc.zgo.at/count.js"
+    ></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>LBP Reels Studio — @learningbyprompting</title>
     <meta
@@ -63,17 +72,12 @@
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
 
-    <!-- Privacy-First Cookie-Free Analytics (GoatCounter) — Replace YOUR_GOATCOUNTER_CODE with your GoatCounter subdomain -->
-    <meta name="lbp-goatcounter-code" content="YOUR_GOATCOUNTER_CODE" />
-
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap"
       rel="stylesheet"
     />
-    <script data-goatcounter="https://lbp-reels-studio.goatcounter.com/count"
-        async src="https://gc.zgo.at/count.js" crossorigin="anonymous"></script>
   </head>
   <body class="bg-[#f6f5f1] text-[#0a0f1e] antialiased selection:bg-[#c9a84c]/30 selection:text-[#0a0f1e]">
     <div id="root"></div>

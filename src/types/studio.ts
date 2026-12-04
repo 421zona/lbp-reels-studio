@@ -135,7 +135,13 @@ export const DEFAULT_PRODUCT_CONFIG: ProductAffiliateConfig = {
   ctaLink: 'Cek Keranjang Kuning',
 };
 
-export type BrandKitPresetId = 'lbp_official' | 'umkm_clean' | 'editorial_minimal' | 'custom';
+export type BrandKitPresetId =
+  | 'lbp_official'
+  | 'umkm_clean'
+  | 'editorial_minimal'
+  | 'custom'
+  | 'organic_earth'
+  | 'neo_brutalism';
 
 export interface BrandKitConfig {
   presetId: BrandKitPresetId;
@@ -162,6 +168,16 @@ export interface ResolvedBrandTheme {
   emerald: string;
   crimson: string;
   watermark: string;
+  /** Optional card radius override (e.g. 24px for Organic Earth-Tone, 12px for Neo-Brutalism) */
+  cardRadius?: number;
+  /** Optional hard outline border width (3px for Neo-Brutalism) */
+  cardBorderWidth?: number;
+  /** Optional hard outline border color (#111827 for Neo-Brutalism) */
+  cardBorderColor?: string;
+  /** Optional zero-blur solid shadow offset (+6px for Neo-Brutalism) */
+  cardHardShadowOffset?: number;
+  /** Optional zero-blur solid shadow color (#111827 for Neo-Brutalism) */
+  cardHardShadowColor?: string;
 }
 
 const BRAND_KIT_STORAGE_KEY = 'lbp_studio_brand_kit';
@@ -212,6 +228,22 @@ export const BRAND_KIT_PRESETS: Array<{
     descId: 'Pilih 2 warna utama + watermark @akun_anda (tersimpan otomatis di browser).',
     descEn: 'Pick 2 brand colors + custom @handle watermark (auto-saved locally).',
     swatches: ['#162447', '#c9a84c', '#f7f6f1'],
+  },
+  {
+    id: 'organic_earth',
+    nameId: 'Organic Earth-Tone (UMKM/Herbal/Kuliner)',
+    nameEn: 'Organic Earth-Tone (UMKM/Herbal/Food)',
+    descId: 'Krem #f6f1e7 · Kartu Sage #e6ece3 (radius 24px) · Hijau Hutan #1f3a2e · Terakota #c86d51',
+    descEn: 'Warm Cream #f6f1e7 · Soft Sage Cards #e6ece3 (24px) · Forest #1f3a2e · Terracotta #c86d51',
+    swatches: ['#1f3a2e', '#c86d51', '#e6ece3'],
+  },
+  {
+    id: 'neo_brutalism',
+    nameId: 'Neo-Brutalism Ringan (Promo/Prompt Pack)',
+    nameEn: 'Light Neo-Brutalism (Promo/Prompt Pack)',
+    descId: 'Kuning Pastel #fef6e4 · Kartu Putih border 3px #111827 + bayangan solid +6px · Biru Kobalt #2563eb',
+    descEn: 'Pastel Yellow #fef6e4 · Crisp White Cards 3px #111827 + hard +6px shadow · Cobalt #2563eb',
+    swatches: ['#fef6e4', '#2563eb', '#111827'],
   },
 ];
 
@@ -323,6 +355,56 @@ export function resolveBrandTheme(config?: BrandKitConfig): ResolvedBrandTheme {
     };
   }
 
+  if (preset === 'organic_earth') {
+    return {
+      id: 'organic_earth',
+      nameId: 'Organic Earth-Tone (UMKM/Herbal/Kuliner)',
+      nameEn: 'Organic Earth-Tone (UMKM/Herbal/Food)',
+      darkBg: '#1f3a2e',
+      darkCard: '#284a3b',
+      terminalBg: '#193026',
+      accent: '#c86d51',
+      accentTextOnAccent: '#ffffff',
+      textOnDark: '#f6f1e7',
+      paperBg: '#f6f1e7',
+      cardBg: '#e6ece3',
+      inactiveCard: '#dce4d8',
+      ink: '#1f3a2e',
+      mutedInk: '#4d675b',
+      emerald: '#1e825c',
+      crimson: '#c84b3e',
+      watermark: config?.customWatermark?.trim() || '@learningbyprompting',
+      cardRadius: 24,
+    };
+  }
+
+  if (preset === 'neo_brutalism') {
+    return {
+      id: 'neo_brutalism',
+      nameId: 'Neo-Brutalism Ringan (Promo/Prompt Pack)',
+      nameEn: 'Light Neo-Brutalism (Promo/Prompt Pack)',
+      darkBg: '#111827',
+      darkCard: '#1f2937',
+      terminalBg: '#111827',
+      accent: '#2563eb',
+      accentTextOnAccent: '#ffffff',
+      textOnDark: '#ffffff',
+      paperBg: '#fef6e4',
+      cardBg: '#ffffff',
+      inactiveCard: '#f4ebd4',
+      ink: '#111827',
+      mutedInk: '#4b5563',
+      emerald: '#1e825c',
+      crimson: '#e84c4c',
+      watermark: config?.customWatermark?.trim() || '@learningbyprompting',
+      cardRadius: 12,
+      cardBorderWidth: 3,
+      cardBorderColor: '#111827',
+      cardHardShadowOffset: 6,
+      cardHardShadowColor: '#111827',
+    };
+  }
+
   return {
     id: 'lbp_official',
     nameId: 'LBP Official (Default)',
@@ -354,6 +436,8 @@ export function loadBrandKitFromStorage(): BrandKitConfig {
       parsed.presetId === 'umkm_clean' ||
       parsed.presetId === 'editorial_minimal' ||
       parsed.presetId === 'custom' ||
+      parsed.presetId === 'organic_earth' ||
+      parsed.presetId === 'neo_brutalism' ||
       parsed.presetId === 'lbp_official'
         ? parsed.presetId
         : 'lbp_official';
@@ -1485,8 +1569,11 @@ export function generateCleanVoText(script: StudioScript): string {
   }
 
   const cta = ensureSentencePunctuation(stripVoPrefixes(script.cta));
-  if (cta) paragraphs.push(cta);
+  if (cta && !/cek caption atau deskripsi ya/i.test(cta)) {
+    paragraphs.push(cta);
+  }
 
+  paragraphs.push('Cek caption atau deskripsi ya!');
   return paragraphs.join('\n\n');
 }
 
@@ -1681,9 +1768,10 @@ export function generateProductCleanVoText(config: ProductAffiliateConfig): stri
   }
   const highlights = parseProductHighlights(config.highlights);
   highlights.forEach((h) => parts.push(ensureSentencePunctuation(h)));
-  if (config.ctaLink.trim()) {
+  if (config.ctaLink.trim() && !/cek caption atau deskripsi ya/i.test(config.ctaLink)) {
     parts.push(ensureSentencePunctuation(`Langsung pesan sekarang melalui ${config.ctaLink}`));
   }
+  parts.push('Cek caption atau deskripsi ya!');
   return parts.join('\n\n');
 }
 

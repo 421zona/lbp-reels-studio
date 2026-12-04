@@ -881,11 +881,28 @@ function renderMultiSlideFrame(
       // Highlight / Value Card cleanly above VO zone y=1280
       const infoY = photoY + photoH + 28;
       const infoH = 1235 - infoY;
-      roundedRectPath(ctx, sx, infoY, sw, infoH, 22);
+      const infoR = theme.cardRadius ?? 22;
+      if (theme.id === 'neo_brutalism' && theme.cardHardShadowOffset && theme.cardHardShadowColor) {
+        roundedRectPath(
+          ctx,
+          sx + theme.cardHardShadowOffset,
+          infoY + theme.cardHardShadowOffset,
+          sw,
+          infoH,
+          infoR
+        );
+        ctx.fillStyle = theme.cardHardShadowColor;
+        ctx.fill();
+      }
+      roundedRectPath(ctx, sx, infoY, sw, infoH, infoR);
       ctx.fillStyle = theme.cardBg;
       ctx.fill();
-      ctx.strokeStyle = theme.accent;
-      ctx.lineWidth = 3.5;
+      ctx.strokeStyle =
+        theme.id === 'neo_brutalism' && theme.cardBorderColor
+          ? theme.cardBorderColor
+          : theme.accent;
+      ctx.lineWidth =
+        theme.id === 'neo_brutalism' && theme.cardBorderWidth ? theme.cardBorderWidth : 3.5;
       ctx.stroke();
 
       ctx.textAlign = 'left';
@@ -930,11 +947,28 @@ function renderMultiSlideFrame(
 
       const rightX = sx + photoW + 44;
       const rightW = sw - photoW - 44;
-      roundedRectPath(ctx, rightX, photoY, rightW, photoH, 24);
+      const rightR = theme.cardRadius ?? 24;
+      if (theme.id === 'neo_brutalism' && theme.cardHardShadowOffset && theme.cardHardShadowColor) {
+        roundedRectPath(
+          ctx,
+          rightX + theme.cardHardShadowOffset,
+          photoY + theme.cardHardShadowOffset,
+          rightW,
+          photoH,
+          rightR
+        );
+        ctx.fillStyle = theme.cardHardShadowColor;
+        ctx.fill();
+      }
+      roundedRectPath(ctx, rightX, photoY, rightW, photoH, rightR);
       ctx.fillStyle = theme.cardBg;
       ctx.fill();
-      ctx.strokeStyle = theme.accent;
-      ctx.lineWidth = 3.5;
+      ctx.strokeStyle =
+        theme.id === 'neo_brutalism' && theme.cardBorderColor
+          ? theme.cardBorderColor
+          : theme.accent;
+      ctx.lineWidth =
+        theme.id === 'neo_brutalism' && theme.cardBorderWidth ? theme.cardBorderWidth : 3.5;
       ctx.stroke();
 
       ctx.textAlign = 'left';

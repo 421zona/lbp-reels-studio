@@ -81,6 +81,53 @@ function roundedRectPath(
   ctx.closePath();
 }
 
+function drawThemedCard(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  defaultRadius: number,
+  fill: string,
+  stroke?: string,
+  lineWidth = 3.5
+): void {
+  const isEarth = activeTheme.id === 'organic_earth';
+  const isBrutal = activeTheme.id === 'neo_brutalism';
+
+  if (isEarth || isBrutal) {
+    const r = activeTheme.cardRadius ?? defaultRadius;
+    if (isBrutal && activeTheme.cardHardShadowOffset && activeTheme.cardHardShadowColor) {
+      const off = activeTheme.cardHardShadowOffset;
+      roundedRectPath(ctx, x + off, y + off, w, h, r);
+      ctx.fillStyle = activeTheme.cardHardShadowColor;
+      ctx.fill();
+    }
+    roundedRectPath(ctx, x, y, w, h, r);
+    ctx.fillStyle = activeTheme.cardBg;
+    ctx.fill();
+    if (isBrutal && activeTheme.cardBorderWidth && activeTheme.cardBorderColor) {
+      ctx.strokeStyle = activeTheme.cardBorderColor;
+      ctx.lineWidth = activeTheme.cardBorderWidth;
+      ctx.stroke();
+    } else if (stroke) {
+      ctx.strokeStyle = isEarth ? activeTheme.accent : stroke;
+      ctx.lineWidth = isEarth ? 2.5 : lineWidth;
+      ctx.stroke();
+    }
+    return;
+  }
+
+  roundedRectPath(ctx, x, y, w, h, defaultRadius);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
+}
+
 function wrapText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -856,12 +903,7 @@ function renderStepBlock(
 
     ctx.save();
     ctx.translate(0, (1 - sp) * 20);
-    roundedRectPath(ctx, sx, cardY, sw, cardH, 22);
-    ctx.fillStyle = BRAND_COLORS.white;
-    ctx.fill();
-    ctx.strokeStyle = BRAND_COLORS.gold;
-    ctx.lineWidth = 3.5;
-    ctx.stroke();
+    drawThemedCard(ctx, sx, cardY, sw, cardH, 22, BRAND_COLORS.white, BRAND_COLORS.gold, 3.5);
 
     drawTiltedPaperBadge(ctx, `LANGKAH 0${blockIdx + 1}`, sx + 34, cardY - 20, localT, 'gold');
 
@@ -912,12 +954,7 @@ function renderStepBlock(
     // Right Hero Spotlight Card
     ctx.save();
     ctx.translate((1 - sp) * 24, 0);
-    roundedRectPath(ctx, rightX, startY, rightW, stageH, 24);
-    ctx.fillStyle = BRAND_COLORS.white;
-    ctx.fill();
-    ctx.strokeStyle = BRAND_COLORS.gold;
-    ctx.lineWidth = 4;
-    ctx.stroke();
+    drawThemedCard(ctx, rightX, startY, rightW, stageH, 24, BRAND_COLORS.white, BRAND_COLORS.gold, 4);
 
     drawTiltedPaperBadge(ctx, `FOKUS UTAMA · 0${blockIdx + 1}`, rightX + 42, startY - 20, localT, 'gold');
 

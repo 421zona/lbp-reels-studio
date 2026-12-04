@@ -1,12 +1,13 @@
 import { Muxer, StreamTarget } from 'mp4-muxer';
 import { createZipBlob, ZipEntryInput } from './zipBuilder';
 import {
-  encodeMonoWav,
+  encodeStereoWav,
   renderFullFoleyTrack,
   renderSharedMasterAudio,
 } from '../audio/foleyEngine';
 import { renderProductCoverCanvas, renderProductFrame } from '../canvas/productRenderer';
 import { renderCoverOrThumbnailCanvas, renderStudioFrame } from '../canvas/reelsRenderer';
+import { renderVerticalSafeCoverCanvas, VerticalCoverVariant } from '../canvas/verticalCovers';
 import {
   AspectRatioId,
   BatchScriptItem,
@@ -857,11 +858,40 @@ export async function exportCoverOrThumbnailPng(
 }
 
 /**
+ * Exports 9:16 Vertical Safe-Zone Cover PNG (1080x1920):
+ * - 'ig' -> cover_ig.png (center 1:1 safe-zone x=110..880, y=480..1360)
+ * - 'yt_shorts' -> cover_yt_shorts.png (top-center safe-zone y=420..986, 180px right clean)
+ */
+export async function exportVerticalSafeCoverPng(
+  variant: VerticalCoverVariant,
+  script: StudioScript,
+  renderOpts?: ExportRenderOptions
+): Promise<Blob> {
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    await document.fonts.ready;
+  }
+  const coverCanvas = renderVerticalSafeCoverCanvas(variant, script, {
+    mode: renderOpts?.mode,
+    productConfig: renderOpts?.productConfig,
+    brandTheme: renderOpts?.brandTheme,
+  });
+  return new Promise<Blob>((resolve, reject) => {
+    coverCanvas.toBlob((blob) => {
+      if (!blob) reject(new Error(`Gagal menghasilkan file cover_${variant}.png.`));
+      else resolve(blob);
+    }, 'image/png');
+  });
+}
+
+/**
  * Single-Video 1-Click Complete ZIP Bundle:
  * 1) Video (.mp4 / .webm)
- * 2) Cover IG 4:5 (1080x1350 .png) or Thumbnail YouTube 16:9 (.png)
- * 3) Auto-synced Subtitle (.srt)
- * 4) Pure VO Script (.txt) with ZERO "VO:" prefixes and ZERO timestamps
+ * 2) Cover Feed 4:5 (1080x1350 .png) or Thumbnail YouTube 16:9 (.png)
+ * 3) cover_ig.png (9:16 IG Reels 1080x1920 safe-zone center 1:1)
+ * 4) cover_yt_shorts.png (9:16 YouTube Shorts 1080x1920 safe-zone top-center)
+ * 5) Auto-synced Subtitle (.srt)
+ * 6) _sfx.wav (48kHz Stereo Foley WAV backup)
+ * 7) _vo.txt (Pure VO script ending with "Cek caption atau deskripsi ya!")
  */
 export async function exportSinglePackageZip(
   script: StudioScript,
@@ -884,7 +914,7 @@ export async function exportSinglePackageZip(
     (p) => {
       onProgress?.({
         phase: p.phase,
-        percent: Math.round(p.percent * 0.86),
+        percent: Math.round(p.percent * 0.84),
         label: p.label,
       });
     },
@@ -894,11 +924,16 @@ export async function exportSinglePackageZip(
 
   onProgress?.({
     phase: 'mux',
-    percent: 90,
-    label: `Membuat ${VIDEO_SPEC.ratios[ratio].coverLabel}, .SRT & Naskah VO…`,
+    percent: 88,
+    label: 'Membuat Cover 4:5, cover_ig.png, cover_yt_shorts.png, _sfx.wav & _vo.txt…',
   });
 
-  const coverPng = await exportCoverOrThumbnailPng(script, plan, ratio, renderOpts);
+  const [coverPng, coverIgPng, coverYtPng] = await Promise.all([
+    exportCoverOrThumbnailPng(script, plan, ratio, renderOpts),
+    exportVerticalSafeCoverPng('ig', script, renderOpts),
+    exportVerticalSafeCoverPng('yt_shorts', script, renderOpts),
+  ]);
+
   const srtText =
     isProduct && renderOpts?.productConfig
       ? generateProductSyncedSrt(renderOpts.productConfig, plan)
@@ -907,18 +942,17 @@ export async function exportSinglePackageZip(
     isProduct && renderOpts?.productConfig
       ? generateProductCleanVoText(renderOpts.productConfig)
       : generateCleanVoText(script);
+  const sfxStereoWav = encodeStereoWav(renderFullFoleyTrack(plan, 48000), 48000);
 
   const entries: ZipEntryInput[] = [
     { path: `${slug}-${ratioTag}.${videoRes.extension}`, data: videoRes.blob },
     { path: `${slug}-${coverSuffix}.png`, data: coverPng },
+    { path: 'cover_ig.png', data: coverIgPng },
+    { path: 'cover_yt_shorts.png', data: coverYtPng },
     { path: `${slug}.srt`, data: srtText },
-    { path: `${slug}-naskah-vo.txt`, data: voText },
+    { path: `${slug}_sfx.wav`, data: sfxStereoWav },
+    { path: `${slug}_vo.txt`, data: voText },
   ];
-
-  if (!videoRes.hasAudio) {
-    const wavBlob = encodeMonoWav(renderFullFoleyTrack(plan));
-    entries.push({ path: `${slug}-foley-48k-mono.wav`, data: wavBlob });
-  }
 
   onProgress?.({ phase: 'zip', percent: 94, label: 'Mengemas paket lengkap .ZIP…' });
   const zipBlob = await createZipBlob(entries, (pct) => {
@@ -999,32 +1033,38 @@ export async function exportBatchToZip(
 
     entries.push({ path: `videos/${item.slug}.${mp4Res.extension}`, data: mp4Res.blob });
 
-    if (!mp4Res.hasAudio) {
-      const wavBlob = encodeMonoWav(renderFullFoleyTrack(plan));
-      entries.push({ path: `audio-wav/${item.slug}-foley-48k-mono.wav`, data: wavBlob });
-    }
-
     onProgress?.({
       phase: 'mux',
       percent: Math.round(basePct + spanPct * 0.94),
-      label: `[${i + 1}/${items.length}] Membuat Cover, .SRT & Naskah VO…`,
+      label: `[${i + 1}/${items.length}] Membuat Cover 4:5, IG/YT 9:16, _sfx.wav, .SRT & _vo.txt…`,
     });
 
-    const coverPng = await exportCoverOrThumbnailPng(styledScript, plan, ratio, renderOpts);
+    const [coverPng, coverIgPng, coverYtPng] = await Promise.all([
+      exportCoverOrThumbnailPng(styledScript, plan, ratio, renderOpts),
+      exportVerticalSafeCoverPng('ig', styledScript, renderOpts),
+      exportVerticalSafeCoverPng('yt_shorts', styledScript, renderOpts),
+    ]);
     const srtText = generateSyncedSrt(styledScript, plan);
     const voText = generateCleanVoText(styledScript);
+    const sfxStereoWav = encodeStereoWav(renderFullFoleyTrack(plan, 48000), 48000);
 
     entries.push({ path: `${coverFolder}/${item.slug}-${coverSuffix}.png`, data: coverPng });
+    entries.push({ path: `covers-9x16/${item.slug}-cover_ig.png`, data: coverIgPng });
+    entries.push({ path: `covers-9x16/${item.slug}-cover_yt_shorts.png`, data: coverYtPng });
     entries.push({ path: `subtitles-srt/${item.slug}.srt`, data: srtText });
-    entries.push({ path: `naskah-vo/${item.slug}-vo.txt`, data: voText });
+    entries.push({ path: `audio-sfx/${item.slug}_sfx.wav`, data: sfxStereoWav });
+    entries.push({ path: `naskah-vo/${item.slug}_vo.txt`, data: voText });
 
     manifestLines.push(
       `#${String(item.index).padStart(2, '0')} | Durasi: ${plan.totalDurationSec.toFixed(1)}d | Tag: ${styledScript.tagPill}`,
-      `   Video    : videos/${item.slug}.${mp4Res.extension}`,
-      `   Cover    : ${coverFolder}/${item.slug}-${coverSuffix}.png`,
-      `   Subtitle : subtitles-srt/${item.slug}.srt`,
-      `   Naskah VO: naskah-vo/${item.slug}-vo.txt`,
-      `   QC Hook  : ${
+      `   Video      : videos/${item.slug}.${mp4Res.extension}`,
+      `   Cover 4:5  : ${coverFolder}/${item.slug}-${coverSuffix}.png`,
+      `   Cover IG   : covers-9x16/${item.slug}-cover_ig.png`,
+      `   Cover YT   : covers-9x16/${item.slug}-cover_yt_shorts.png`,
+      `   Audio SFX  : audio-sfx/${item.slug}_sfx.wav (48kHz Stereo)`,
+      `   Subtitle   : subtitles-srt/${item.slug}.srt`,
+      `   Naskah VO  : naskah-vo/${item.slug}_vo.txt`,
+      `   QC Hook    : ${
         item.qcIssues.length === 0
           ? 'LOLOS'
           : `PERINGATAN (${item.qcIssues.map((q) => q.term).join(', ')})`

@@ -834,6 +834,55 @@ export function encodeMonoWav(
 }
 
 /**
+ * Encodes a Mono Float32Array into a standard 16-bit Stereo PCM .WAV Blob (48kHz Stereo),
+ * duplicating the mono Foley signal cleanly across L and R channels for _sfx.wav ZIP archives.
+ */
+export function encodeStereoWav(
+  monoSamples: Float32Array,
+  sampleRate: number = VIDEO_SPEC.sampleRate
+): Blob {
+  const numChannels = 2;
+  const bitsPerSample = 16;
+  const bytesPerSample = bitsPerSample / 8;
+  const blockAlign = numChannels * bytesPerSample;
+  const byteRate = sampleRate * blockAlign;
+  const dataSize = monoSamples.length * blockAlign;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+
+  const writeString = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeString(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeString(8, 'WAVE');
+  writeString(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, byteRate, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, bitsPerSample, true);
+  writeString(36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  let offset = 44;
+  for (let i = 0; i < monoSamples.length; i++) {
+    const s = Math.max(-1, Math.min(1, monoSamples[i]));
+    const int16 = s === 0 ? 0 : s < 0 ? Math.round(s * 0x8000) : Math.round(s * 0x7fff);
+    view.setInt16(offset, int16, true); // Left
+    view.setInt16(offset + 2, int16, true); // Right
+    offset += 4;
+  }
+
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+/**
  * Shared Live Audio Engine:
  * - Plays individual tactile Foley previews in the Advanced Drawer (`play()`).
  * - Plays the EXACT shared `OfflineAudioContext` master AudioBuffer during timeline Live Preview

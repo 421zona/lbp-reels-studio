@@ -76,6 +76,54 @@ function roundedRectPath(
   ctx.closePath();
 }
 
+function drawThemedCard(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  defaultRadius: number,
+  fill: string,
+  stroke?: string,
+  lineWidth = 3.5,
+  isDarkSurface = false
+): void {
+  const isEarth = activeTheme.id === 'organic_earth';
+  const isBrutal = activeTheme.id === 'neo_brutalism';
+
+  if (isEarth || isBrutal) {
+    const r = activeTheme.cardRadius ?? defaultRadius;
+    if (isBrutal && activeTheme.cardHardShadowOffset && activeTheme.cardHardShadowColor) {
+      const off = activeTheme.cardHardShadowOffset;
+      roundedRectPath(ctx, x + off, y + off, w, h, r);
+      ctx.fillStyle = activeTheme.cardHardShadowColor;
+      ctx.fill();
+    }
+    roundedRectPath(ctx, x, y, w, h, r);
+    ctx.fillStyle = isDarkSurface ? fill : activeTheme.cardBg;
+    ctx.fill();
+    if (isBrutal && activeTheme.cardBorderWidth && activeTheme.cardBorderColor) {
+      ctx.strokeStyle = activeTheme.cardBorderColor;
+      ctx.lineWidth = activeTheme.cardBorderWidth;
+      ctx.stroke();
+    } else if (stroke) {
+      ctx.strokeStyle = isEarth ? activeTheme.accent : stroke;
+      ctx.lineWidth = isEarth ? 2.5 : lineWidth;
+      ctx.stroke();
+    }
+    return;
+  }
+
+  roundedRectPath(ctx, x, y, w, h, defaultRadius);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
+}
+
 function wrapText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -462,12 +510,7 @@ function renderAHeroCapacityGauge(
   ctx.translate(0, (1 - sp) * 28 + floatY);
 
   // Main Hero Gauge Card (active 3.5px accent border)
-  roundedRectPath(ctx, sx, startY + 22, sw, cardH, 24);
-  ctx.fillStyle = activeTheme.cardBg;
-  ctx.fill();
-  ctx.strokeStyle = activeTheme.accent;
-  ctx.lineWidth = 3.5;
-  ctx.stroke();
+  drawThemedCard(ctx, sx, startY + 22, sw, cardH, 24, activeTheme.cardBg, activeTheme.accent, 3.5);
 
   drawTiltedCutoutBadge(ctx, 'KAPASITAS & DAMPAK', sx + 38, startY + 2, localT, -2, 'gold');
 
@@ -613,17 +656,14 @@ function renderADimOverlayBadges(
   ctx.scale(scale, scale);
   ctx.translate(-(sx + sw / 2), -(cardY + cardH / 2));
 
-  // Hard editorial shadow
-  roundedRectPath(ctx, sx + 10, cardY + 12, sw, cardH, 24);
-  ctx.fillStyle = 'rgba(10, 15, 30, 0.18)';
-  ctx.fill();
+  if (activeTheme.id !== 'neo_brutalism') {
+    // Hard editorial shadow
+    roundedRectPath(ctx, sx + 10, cardY + 12, sw, cardH, 24);
+    ctx.fillStyle = 'rgba(10, 15, 30, 0.18)';
+    ctx.fill();
+  }
 
-  roundedRectPath(ctx, sx, cardY, sw, cardH, 24);
-  ctx.fillStyle = activeTheme.cardBg;
-  ctx.fill();
-  ctx.strokeStyle = activeTheme.accent;
-  ctx.lineWidth = 3.5;
-  ctx.stroke();
+  drawThemedCard(ctx, sx, cardY, sw, cardH, 24, activeTheme.cardBg, activeTheme.accent, 3.5);
 
   // Natural beginner-friendly cutout badges (never render "KLIMAKS HENING" visually)
   drawTiltedCutoutBadge(ctx, 'INTI SOLUSI', sx + 34, cardY - 22, activeT, -2, 'gold');
@@ -785,12 +825,7 @@ function renderBTimeblock24h(
   ctx.save();
   ctx.translate(0, (1 - sp) * 24);
 
-  roundedRectPath(ctx, sx, startY + 20, sw, cardH, 24);
-  ctx.fillStyle = BRAND_COLORS.white;
-  ctx.fill();
-  ctx.strokeStyle = BRAND_COLORS.gold;
-  ctx.lineWidth = 3.5;
-  ctx.stroke();
+  drawThemedCard(ctx, sx, startY + 20, sw, cardH, 24, BRAND_COLORS.white, BRAND_COLORS.gold, 3.5);
 
   drawTiltedCutoutBadge(ctx, '24-HOUR TIME-BLOCK', sx + 38, startY, localT, -1.6, 'navy');
 
@@ -1004,12 +1039,7 @@ function renderBRingGaugeMeter(
   const sweepProg = easeOutQuart(clamp(localT / 1.05, 0, 1));
   const cardH = isWide ? 550 : Math.min(885, 1235 - startY - 20);
 
-  roundedRectPath(ctx, sx, startY + 20, sw, cardH, 24);
-  ctx.fillStyle = BRAND_COLORS.white;
-  ctx.fill();
-  ctx.strokeStyle = BRAND_COLORS.gold;
-  ctx.lineWidth = 3.5;
-  ctx.stroke();
+  drawThemedCard(ctx, sx, startY + 20, sw, cardH, 24, BRAND_COLORS.white, BRAND_COLORS.gold, 3.5);
 
   drawTiltedCutoutBadge(ctx, 'RING GAUGE · EFISIENSI', sx + 38, startY, localT, -1.8, 'emerald');
 
@@ -1137,12 +1167,7 @@ function renderBSteppedBarChart(
   const prog = clamp(localT / Math.max(0.5, segDur), 0, 1);
 
   const cardH = isWide ? 550 : Math.min(885, 1235 - startY - 20);
-  roundedRectPath(ctx, sx, startY + 20, sw, cardH, 24);
-  ctx.fillStyle = BRAND_COLORS.white;
-  ctx.fill();
-  ctx.strokeStyle = BRAND_COLORS.gold;
-  ctx.lineWidth = 3.5;
-  ctx.stroke();
+  drawThemedCard(ctx, sx, startY + 20, sw, cardH, 24, BRAND_COLORS.white, BRAND_COLORS.gold, 3.5);
 
   drawTiltedCutoutBadge(ctx, 'STEPPED PROOF · 1X → 3.4X', sx + 38, startY, localT, -2, 'navy');
 
@@ -1232,12 +1257,7 @@ function renderCDualLaneRace(
   const prog = clamp(localT / Math.max(0.5, segDur), 0, 1);
 
   const cardH = isWide ? 550 : Math.min(885, 1235 - startY - 20);
-  roundedRectPath(ctx, sx, startY + 20, sw, cardH, 24);
-  ctx.fillStyle = activeTheme.cardBg;
-  ctx.fill();
-  ctx.strokeStyle = activeTheme.accent;
-  ctx.lineWidth = 3.5;
-  ctx.stroke();
+  drawThemedCard(ctx, sx, startY + 20, sw, cardH, 24, activeTheme.cardBg, activeTheme.accent, 3.5);
 
   drawTiltedCutoutBadge(ctx, 'PERBANDINGAN KECEPATAN', sx + 32, startY, localT, -2, 'gold');
 
@@ -1342,12 +1362,7 @@ function renderCKineticGoldToggle(
   const prog = clamp(localT / Math.max(0.5, segDur), 0, 1);
 
   const cardH = isWide ? 550 : Math.min(885, 1235 - startY - 20);
-  roundedRectPath(ctx, sx, startY + 20, sw, cardH, 24);
-  ctx.fillStyle = BRAND_COLORS.white;
-  ctx.fill();
-  ctx.strokeStyle = BRAND_COLORS.gold;
-  ctx.lineWidth = 3.5;
-  ctx.stroke();
+  drawThemedCard(ctx, sx, startY + 20, sw, cardH, 24, BRAND_COLORS.white, BRAND_COLORS.gold, 3.5);
 
   // Kinetic Gold-Dot Vertical Anchor Rail on left inside card
   const railX = sx + 48;
@@ -1514,12 +1529,7 @@ function renderCVerticalWipeSlider(
   ctx.rect(sx - 4, cardY - 4, splitX - sx + 4, cardH + 8);
   ctx.clip();
 
-  roundedRectPath(ctx, sx, cardY, sw, cardH, 24);
-  ctx.fillStyle = BRAND_COLORS.white;
-  ctx.fill();
-  ctx.strokeStyle = BRAND_COLORS.gold;
-  ctx.lineWidth = 4.5;
-  ctx.stroke();
+  drawThemedCard(ctx, sx, cardY, sw, cardH, 24, BRAND_COLORS.white, BRAND_COLORS.gold, 4.5);
 
   ctx.font = '700 20px "JetBrains Mono", monospace';
   ctx.fillStyle = BRAND_COLORS.emerald;
@@ -1797,12 +1807,7 @@ function renderDPromptTerminal(
   ctx.translate(0, (1 - sp) * 24);
 
   // Dark Terminal Surface
-  roundedRectPath(ctx, sx, cardY, sw, cardH, 24);
-  ctx.fillStyle = activeTheme.terminalBg;
-  ctx.fill();
-  ctx.strokeStyle = rgbaHex(activeTheme.accent, 0.6);
-  ctx.lineWidth = 3;
-  ctx.stroke();
+  drawThemedCard(ctx, sx, cardY, sw, cardH, 24, activeTheme.terminalBg, rgbaHex(activeTheme.accent, 0.6), 3, true);
 
   // Top Terminal Bar
   roundedRectPath(ctx, sx, cardY, sw, 68, 24);
