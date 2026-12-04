@@ -173,8 +173,8 @@ function synthesizeSwitchSnap(sampleRate: number): Float32Array {
     combined[i] = crisp[i] * 0.74 + body[i] * 0.56;
   }
 
-  // Calibrated to hit -3 to -4.5 dBFS (~0.60..0.71) crisp speaker presence after resampling
-  return polishFoleyBuffer(combined, sampleRate, 0.72);
+  // Calibrated so post-AAC decoded peaks land cleanly at -3 to -4.5 dBFS
+  return polishFoleyBuffer(combined, sampleRate, 0.82);
 }
 
 /**
@@ -198,7 +198,7 @@ function synthesizePaperFlick(sampleRate: number): Float32Array {
   for (let i = 0; i < len; i++) {
     combined[i] = midSnap[i] * 0.76 + edge[i] * 0.32;
   }
-  return polishFoleyBuffer(combined, sampleRate, 0.70);
+  return polishFoleyBuffer(combined, sampleRate, 0.80);
 }
 
 /**
@@ -239,7 +239,7 @@ function synthesizeSweptAirWhoosh(sampleRate: number): Float32Array {
     out[i] = hpY * bell;
   }
 
-  return polishFoleyBuffer(out, sampleRate, 0.68);
+  return polishFoleyBuffer(out, sampleRate, 0.78);
 }
 
 /**
@@ -265,7 +265,7 @@ function synthesizeKeyboardKeypress(sampleRate: number): Float32Array {
     combined[i] = crisp[i] * 0.68 + chassis[i] * 0.56;
   }
 
-  return polishFoleyBuffer(combined, sampleRate, 0.68);
+  return polishFoleyBuffer(combined, sampleRate, 0.78);
 }
 
 /**
@@ -296,7 +296,7 @@ function synthesizeLowTactileThud(sampleRate: number): Float32Array {
     combined[i] = subBody[i] * 0.92 + knock[i] * 0.32;
   }
 
-  return polishFoleyBuffer(combined, sampleRate, 0.72);
+  return polishFoleyBuffer(combined, sampleRate, 0.82);
 }
 
 const bufferCache = new Map<string, Float32Array>();

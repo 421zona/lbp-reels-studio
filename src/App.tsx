@@ -331,7 +331,8 @@ export default function App() {
         message:
           res.engine === 'mediarecorder'
             ? `${t.mp4SafariFallbackNotice} (${filename})`
-            : res.audioNote || `${t.mp4SuccessNotice} (${filename})`,
+            : res.audioNote ||
+              `${t.mp4SuccessNotice} · Audio AAC 48kHz Stereo (${res.audioChunks ?? 0} paket) (${filename})`,
       });
     } catch (err) {
       setNotice({

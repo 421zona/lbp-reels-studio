@@ -44,6 +44,8 @@ export interface Mp4ExportResult {
   extension: 'mp4' | 'webm';
   engine: 'webcodecs' | 'mediarecorder';
   hasAudio: boolean;
+  audioChunks?: number;
+  audioBytes?: number;
   audioNote?: string;
 }
 
@@ -315,130 +317,144 @@ async function exportVideoViaMediaRecorder(
       const masterSrc = audioCtx.createBufferSource();
       masterSrc.buffer = buf;
       masterSrc.connect(dest);
-      masterSrc.start(audioCtx.currentTime);
+
+      // Keep WebKit/Safari audio graph actively clocking via near-silent monitor tap
+      const keepAliveGain = audioCtx.createGain();
+      keepAliveGain.gain.value = 0.0001;
+      masterSrc.connect(keepAliveGain);
+      keepAliveGain.connect(audioCtx.destination);
 
       for (const at of dest.stream.getAudioTracks()) {
         tracks.push(at);
       }
-      hasAudio = dest.stream.getAudioTracks().length > 0;
-    }
-  } catch {
-    hasAudio = false;
-  }
+      hasAudio = dest.stream.getAudioTracks().length > 0 && audioCtx.state === 'running';
 
-  if (!hasAudio) {
-    tracks.forEach((t) => t.stop());
-    if (audioCtx) {
-      void audioCtx.close().catch(() => {});
-    }
-    throw new AudioExportError(
-      'Ekspor dibatalkan: tidak dapat melampirkan trek audio Foley ke MediaRecorder. Pastikan izin audio browser aktif agar video tidak diekspor bisu.'
-    );
-  }
+      if (!hasAudio) {
+        tracks.forEach((t) => t.stop());
+        void audioCtx.close().catch(() => {});
+        throw new AudioExportError(
+          'Ekspor dibatalkan: AudioContext dalam keadaan suspended sehingga MediaRecorder akan merekam video bisu. Klik sekali di halaman lalu coba unduh ulang.'
+        );
+      }
 
-  const combinedStream = new MediaStream(tracks);
+      const combinedStream = new MediaStream(tracks);
 
-  const mimeCandidates = [
-    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-    'video/mp4;codecs=avc1,mp4a.40.2',
-    'video/mp4',
-    'video/webm;codecs=vp9,opus',
-    'video/webm;codecs=vp8,opus',
-    'video/webm',
-  ];
-  const selectedMime =
-    typeof MediaRecorder.isTypeSupported === 'function'
-      ? mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || ''
-      : '';
-  const isMp4 = selectedMime.includes('mp4') || selectedMime === '';
+      const mimeCandidates = [
+        'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+        'video/mp4;codecs=avc1,mp4a.40.2',
+        'video/mp4',
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm',
+      ];
+      const selectedMime =
+        typeof MediaRecorder.isTypeSupported === 'function'
+          ? mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || ''
+          : '';
+      const isMp4 = selectedMime.includes('mp4') || selectedMime === '';
 
-  const chunks: BlobPart[] = [];
-  const recorder = new MediaRecorder(
-    combinedStream,
-    selectedMime
-      ? { mimeType: selectedMime, videoBitsPerSecond: ratio === '16:9' ? 6_500_000 : 5_000_000 }
-      : undefined
-  );
+      const chunks: BlobPart[] = [];
+      const recorder = new MediaRecorder(
+        combinedStream,
+        selectedMime
+          ? {
+              mimeType: selectedMime,
+              videoBitsPerSecond: ratio === '16:9' ? 6_500_000 : 5_000_000,
+              audioBitsPerSecond: 128_000,
+            }
+          : { audioBitsPerSecond: 128_000 }
+      );
 
-  recorder.ondataavailable = (ev) => {
-    if (ev.data && ev.data.size > 0) {
-      chunks.push(ev.data);
-    }
-  };
-
-  const stoppedPromise = new Promise<Blob>((resolve, reject) => {
-    recorder.onstop = () => {
-      resolve(new Blob(chunks, { type: selectedMime || (isMp4 ? 'video/mp4' : 'video/webm') }));
-    };
-    recorder.onerror = () => {
-      reject(new Error('Gagal merekam video melalui MediaRecorder.'));
-    };
-  });
-
-  onProgress?.({
-    phase: 'video',
-    percent: 4,
-    label: `Mode Kompatibilitas Safari/MediaRecorder (${plan.totalDurationSec.toFixed(1)}d)…`,
-  });
-
-  recorder.start(250);
-  const startPerf = performance.now();
-
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const step = () => {
-        if (signal?.aborted) {
-          reject(new Error('Render dibatalkan oleh pengguna.'));
-          return;
-        }
-        const elapsedSec = (performance.now() - startPerf) / 1000;
-        const clampedT = Math.min(plan.totalDurationSec, elapsedSec);
-        drawExportFrame(ctx, script, plan, ratio, clampedT, renderOpts);
-
-        const pct = Math.min(95, Math.round(5 + (clampedT / plan.totalDurationSec) * 90));
-        onProgress?.({
-          phase: 'video',
-          percent: pct,
-          label: `Merekam Safari/Native (${clampedT.toFixed(1)}d / ${plan.totalDurationSec.toFixed(1)}d)…`,
-        });
-
-        if (elapsedSec >= plan.totalDurationSec) {
-          resolve();
-        } else {
-          requestAnimationFrame(step);
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          chunks.push(ev.data);
         }
       };
-      requestAnimationFrame(step);
-    });
 
-    checkAbort();
-    onProgress?.({ phase: 'mux', percent: 97, label: 'Menyelesaikan rekaman video…' });
-    if (recorder.state !== 'inactive') {
-      recorder.stop();
+      const stoppedPromise = new Promise<Blob>((resolve, reject) => {
+        recorder.onstop = () => {
+          resolve(new Blob(chunks, { type: selectedMime || (isMp4 ? 'video/mp4' : 'video/webm') }));
+        };
+        recorder.onerror = () => {
+          reject(new Error('Gagal merekam video melalui MediaRecorder.'));
+        };
+      });
+
+      onProgress?.({
+        phase: 'video',
+        percent: 4,
+        label: `Mode Kompatibilitas Safari/MediaRecorder (${plan.totalDurationSec.toFixed(1)}d)…`,
+      });
+
+      // Start recorder and audio playback together at t = 0.00s
+      recorder.start(250);
+      masterSrc.start(audioCtx.currentTime);
+      const startPerf = performance.now();
+
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const step = () => {
+            if (signal?.aborted) {
+              reject(new Error('Render dibatalkan oleh pengguna.'));
+              return;
+            }
+            const elapsedSec = (performance.now() - startPerf) / 1000;
+            const clampedT = Math.min(plan.totalDurationSec, elapsedSec);
+            drawExportFrame(ctx, script, plan, ratio, clampedT, renderOpts);
+
+            const pct = Math.min(95, Math.round(5 + (clampedT / plan.totalDurationSec) * 90));
+            onProgress?.({
+              phase: 'video',
+              percent: pct,
+              label: `Merekam Safari/Native (${clampedT.toFixed(1)}d / ${plan.totalDurationSec.toFixed(1)}d)…`,
+            });
+
+            if (elapsedSec >= plan.totalDurationSec) {
+              resolve();
+            } else {
+              requestAnimationFrame(step);
+            }
+          };
+          requestAnimationFrame(step);
+        });
+
+        checkAbort();
+        onProgress?.({ phase: 'mux', percent: 97, label: 'Menyelesaikan rekaman video…' });
+        if (recorder.state !== 'inactive') {
+          recorder.stop();
+        }
+        const blob = await stoppedPromise;
+        onProgress?.({ phase: 'done', percent: 100, label: 'Video siap diunduh.' });
+
+        return {
+          blob,
+          extension: isMp4 ? 'mp4' : 'webm',
+          engine: 'mediarecorder',
+          hasAudio: true,
+        };
+      } finally {
+        try {
+          masterSrc.stop();
+        } catch {
+          // ignore
+        }
+        try {
+          if (recorder.state !== 'inactive') recorder.stop();
+        } catch {
+          // ignore
+        }
+      }
     }
-    const blob = await stoppedPromise;
-    onProgress?.({ phase: 'done', percent: 100, label: 'Video siap diunduh.' });
-
-    return {
-      blob,
-      extension: isMp4 ? 'mp4' : 'webm',
-      engine: 'mediarecorder',
-      hasAudio,
-      audioNote: hasAudio
-        ? undefined
-        : 'Video direkam via MediaRecorder tanpa trek audio; unduh trek Foley .WAV terpisah di Atur Lanjutan.',
-    };
   } finally {
-    try {
-      if (recorder.state !== 'inactive') recorder.stop();
-    } catch {
-      // ignore
-    }
     tracks.forEach((t) => t.stop());
     if (audioCtx) {
       void audioCtx.close().catch(() => {});
     }
   }
+
+  throw new AudioExportError(
+    'Ekspor dibatalkan: Web Audio API tidak tersedia untuk melampirkan trek audio Foley.'
+  );
 }
 
 /**
@@ -534,56 +550,63 @@ export async function exportVideoToMp4(
         }
         lastAudioTsUs = normalizedTs;
 
-        // Protect mp4-muxer's esds box: NEVER pass undefined or DataView description via meta.decoderConfig
-        let safeMeta: EncodedAudioChunkMetadata | undefined;
+        // CRITICAL FIX for Windows Media Foundation (14-byte HEAACWAVEINFO) & macOS/iOS CoreAudio (39-byte ESDS):
+        // mp4-muxer wraps decoderConfig.description inside ESDS Tag 5 (DecoderSpecificInfo).
+        // Passing >2-byte platform headers corrupts the MP4 esds atom and makes audio completely silent/unreadable!
+        // For AAC-LC (mp4a.40.2) 48kHz Stereo, the ISO 14496-3 AudioSpecificConfig is ALWAYS exact 2 bytes [0x11, 0x90].
+        let safeAsc: Uint8Array = AAC_LC_48KHZ_STEREO_ASC;
         const incomingDesc = meta?.decoderConfig?.description;
-        let normalizedDesc: Uint8Array | null = null;
-        if (incomingDesc instanceof ArrayBuffer && incomingDesc.byteLength > 0) {
-          normalizedDesc = new Uint8Array(incomingDesc.slice(0));
-        } else if (ArrayBuffer.isView(incomingDesc) && incomingDesc.byteLength > 0) {
-          normalizedDesc = new Uint8Array(
-            incomingDesc.buffer.slice(
-              incomingDesc.byteOffset,
-              incomingDesc.byteOffset + incomingDesc.byteLength
-            )
-          );
+        if (incomingDesc) {
+          let bytes: Uint8Array | null = null;
+          if (incomingDesc instanceof ArrayBuffer && incomingDesc.byteLength === 2) {
+            bytes = new Uint8Array(incomingDesc.slice(0));
+          } else if (ArrayBuffer.isView(incomingDesc) && incomingDesc.byteLength === 2) {
+            bytes = new Uint8Array(
+              incomingDesc.buffer.slice(
+                incomingDesc.byteOffset,
+                incomingDesc.byteOffset + incomingDesc.byteLength
+              )
+            );
+          }
+          // Only accept incoming 2-byte ASC if it matches AAC-LC 48kHz Stereo (0x11, 0x90)
+          if (bytes && bytes[0] === 0x11 && bytes[1] === 0x90) {
+            safeAsc = bytes;
+          }
         }
 
-        if (audioChunkCount === 0 || meta?.decoderConfig) {
-          safeMeta = {
-            decoderConfig: {
-              codec: MANDATORY_AUDIO_CODEC,
-              sampleRate: MANDATORY_AUDIO_SAMPLE_RATE,
-              numberOfChannels: MANDATORY_AUDIO_CHANNELS,
-              description: normalizedDesc ?? AAC_LC_48KHZ_STEREO_ASC,
-            },
-          };
-        }
+        const safeMeta: EncodedAudioChunkMetadata | undefined =
+          audioChunkCount === 0
+            ? {
+                decoderConfig: {
+                  codec: MANDATORY_AUDIO_CODEC,
+                  sampleRate: MANDATORY_AUDIO_SAMPLE_RATE,
+                  numberOfChannels: MANDATORY_AUDIO_CHANNELS,
+                  description: safeAsc,
+                },
+              }
+            : undefined;
 
         const rawBytes = new Uint8Array(chunk.byteLength);
         chunk.copyTo(rawBytes);
 
-        // Defensive check: if a platform encoder prepended a 7-byte ADTS header, strip it for raw MP4 mp4a
+        // Strip accidental 7-byte or 9-byte ADTS header if platform encoder ignored aac.format='aac'
         const hasAdtsHeader =
           rawBytes.byteLength > 7 &&
           rawBytes[0] === 0xff &&
           (rawBytes[1] & 0xf6) === 0xf0;
-        const durationValid =
+        const adtsHeaderLen = hasAdtsHeader ? ((rawBytes[1] & 0x01) === 0 ? 9 : 7) : 0;
+        const payload = hasAdtsHeader ? rawBytes.subarray(adtsHeaderLen) : rawBytes;
+
+        const safeDurationUs =
           chunk.duration !== null &&
           chunk.duration !== undefined &&
           Number.isFinite(chunk.duration) &&
-          chunk.duration > 0;
+          chunk.duration > 0
+            ? chunk.duration
+            : AAC_FRAME_DURATION_US;
 
-        if (!hasAdtsHeader && durationValid) {
-          muxer.addAudioChunk(chunk, safeMeta, normalizedTs);
-          audioBytesWritten += rawBytes.byteLength;
-        } else {
-          const payload = hasAdtsHeader ? rawBytes.subarray(7) : rawBytes;
-          const safeDurationUs = durationValid ? (chunk.duration as number) : AAC_FRAME_DURATION_US;
-          muxer.addAudioChunkRaw(payload, chunk.type, normalizedTs, safeDurationUs, safeMeta);
-          audioBytesWritten += payload.byteLength;
-        }
-
+        muxer.addAudioChunkRaw(payload, chunk.type, normalizedTs, safeDurationUs, safeMeta);
+        audioBytesWritten += payload.byteLength;
         audioChunkCount += 1;
       } catch (err) {
         encodeError =
@@ -609,6 +632,65 @@ export async function exportVideoToMp4(
 
   const totalFrames = plan.totalFrames;
   const frameDurationUs = Math.round(1_000_000 / plan.fps);
+
+  // Pre-render deterministic 48kHz master PCM BEFORE frame loop so audio & video are interleaved in mdat
+  onProgress?.({
+    phase: 'audio',
+    percent: 2,
+    label: 'Menyiapkan master audio Foley 48kHz Stereo (AAC 128kbps)…',
+  });
+  const sr = MANDATORY_AUDIO_SAMPLE_RATE;
+  const masterAudio = await renderSharedMasterAudio(plan, sr);
+  const masterSamples = masterAudio.samples;
+  const totalSamples = masterSamples.length;
+  const chunkFrames = AAC_FRAME_SAMPLES;
+  let nextAudioSampleOffset = 0;
+
+  const encodeAudioUpToSample = async (targetSample: number) => {
+    const cappedTarget = Math.min(totalSamples, targetSample);
+    while (nextAudioSampleOffset < cappedTarget) {
+      checkAbort();
+      if (encodeError) throw encodeError;
+      if (audioEncoder.state !== 'configured') {
+        throw new AudioExportError(
+          'AudioEncoder AAC berhenti sebelum seluruh trek audio selesai di-encode.'
+        );
+      }
+
+      const validFrames = Math.min(chunkFrames, totalSamples - nextAudioSampleOffset);
+      // Zero-padded full 1024-sample stereo planar block [L0..L1023, R0..R1023]
+      const planar = new Float32Array(chunkFrames * MANDATORY_AUDIO_CHANNELS);
+      const slice = masterSamples.subarray(nextAudioSampleOffset, nextAudioSampleOffset + validFrames);
+      planar.set(slice, 0); // Left channel
+      planar.set(slice, chunkFrames); // Right channel (exact stereo duplication)
+
+      const audioTimestampUs = Math.round((nextAudioSampleOffset * 1_000_000) / sr);
+      const audioData = new AudioData({
+        format: 'f32-planar',
+        sampleRate: sr,
+        numberOfFrames: chunkFrames,
+        numberOfChannels: MANDATORY_AUDIO_CHANNELS,
+        timestamp: audioTimestampUs,
+        data: planar,
+      });
+
+      try {
+        audioEncoder.encode(audioData);
+      } finally {
+        audioData.close();
+      }
+
+      nextAudioSampleOffset += chunkFrames;
+
+      if (audioEncoder.encodeQueueSize > 16) {
+        while (audioEncoder.encodeQueueSize > 16) {
+          checkAbort();
+          if (encodeError) throw encodeError;
+          await new Promise((r) => setTimeout(r, 4));
+        }
+      }
+    }
+  };
 
   try {
     videoEncoder.configure(videoConfig);
@@ -644,81 +726,35 @@ export async function exportVideoToMp4(
         frame.close();
       }
 
+      // Interleave 48kHz Stereo AAC audio chunks alongside video frames every ~0.5s
+      if (frameIdx % 15 === 0) {
+        const targetSample = Math.round(((frameIdx + 15) / plan.fps) * sr);
+        await encodeAudioUpToSample(targetSample);
+      }
+
       if (videoEncoder.encodeQueueSize > 6 || frameIdx % 12 === 0) {
         while (videoEncoder.encodeQueueSize > 6) {
           checkAbort();
           if (encodeError) throw encodeError;
           await new Promise((r) => setTimeout(r, 6));
         }
-        const pct = Math.round(3 + (frameIdx / totalFrames) * 82);
+        const pct = Math.round(4 + (frameIdx / totalFrames) * 86);
         onProgress?.({
           phase: 'video',
           percent: pct,
-          label: `Stream frame ${frameIdx + 1}/${totalFrames} (${cfgDim.width}×${cfgDim.height} H.264)…`,
+          label: `Render frame ${frameIdx + 1}/${totalFrames} + Audio AAC 48kHz Stereo…`,
         });
         await new Promise((r) => setTimeout(r, 0));
       }
     }
 
+    // Encode any remaining audio samples to the exact end of totalDurationSec
     onProgress?.({
       phase: 'audio',
-      percent: 87,
-      label: 'Merender & meng-encode audio Foley AAC 48kHz Stereo (128kbps)…',
+      percent: 92,
+      label: 'Menyelesaikan encoding audio Foley AAC 48kHz Stereo…',
     });
-
-    const sr = MANDATORY_AUDIO_SAMPLE_RATE;
-    const masterAudio = await renderSharedMasterAudio(plan, sr);
-    const masterSamples = masterAudio.samples;
-    const totalSamples = masterSamples.length;
-    // Exact 1024-sample AAC-LC stereo f32-planar blocks starting strictly at timestamp = 0 µs
-    const chunkFrames = AAC_FRAME_SAMPLES;
-
-    for (let sampleOffset = 0; sampleOffset < totalSamples; sampleOffset += chunkFrames) {
-      checkAbort();
-      if (encodeError) throw encodeError;
-      if (audioEncoder.state !== 'configured') {
-        throw new AudioExportError(
-          'AudioEncoder AAC berhenti sebelum seluruh trek audio selesai di-encode.'
-        );
-      }
-
-      const validFrames = Math.min(chunkFrames, totalSamples - sampleOffset);
-      // Zero-padded full 1024-sample stereo planar block [L0..L1023, R0..R1023]
-      const planar = new Float32Array(chunkFrames * MANDATORY_AUDIO_CHANNELS);
-      const slice = masterSamples.subarray(sampleOffset, sampleOffset + validFrames);
-      planar.set(slice, 0); // Left channel
-      planar.set(slice, chunkFrames); // Right channel (exact stereo duplication)
-
-      const audioTimestampUs = Math.round((sampleOffset * 1_000_000) / sr);
-      const audioData = new AudioData({
-        format: 'f32-planar',
-        sampleRate: sr,
-        numberOfFrames: chunkFrames,
-        numberOfChannels: MANDATORY_AUDIO_CHANNELS,
-        timestamp: audioTimestampUs,
-        data: planar,
-      });
-
-      try {
-        audioEncoder.encode(audioData);
-      } finally {
-        audioData.close();
-      }
-
-      if (audioEncoder.encodeQueueSize > 16) {
-        while (audioEncoder.encodeQueueSize > 16) {
-          checkAbort();
-          if (encodeError) throw encodeError;
-          await new Promise((r) => setTimeout(r, 5));
-        }
-        const audioPct = 88 + Math.round((sampleOffset / totalSamples) * 7);
-        onProgress?.({
-          phase: 'audio',
-          percent: audioPct,
-          label: `Encoding AAC 48kHz Stereo (${Math.round((sampleOffset / totalSamples) * 100)}%)…`,
-        });
-      }
-    }
+    await encodeAudioUpToSample(totalSamples);
 
     onProgress?.({ phase: 'mux', percent: 96, label: 'Flush Video & Audio AAC lalu finalisasi MP4…' });
     if (videoEncoder.state === 'configured') {
@@ -746,13 +782,19 @@ export async function exportVideoToMp4(
 
     muxer.finalize();
     const blob = streamStore.toBlob('video/mp4');
-    onProgress?.({ phase: 'done', percent: 100, label: 'MP4 (H.264 + AAC 48kHz Stereo) siap diunduh.' });
+    onProgress?.({
+      phase: 'done',
+      percent: 100,
+      label: `MP4 + Audio AAC 48kHz Stereo (${audioChunkCount} paket) siap diunduh.`,
+    });
 
     return {
       blob,
       extension: 'mp4',
       engine: 'webcodecs',
       hasAudio: true,
+      audioChunks: audioChunkCount,
+      audioBytes: audioBytesWritten,
     };
   } catch (err) {
     try {
