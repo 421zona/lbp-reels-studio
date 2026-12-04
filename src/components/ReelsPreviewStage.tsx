@@ -16,19 +16,27 @@ import {
   RenderedMasterAudio,
   renderSharedMasterAudio,
 } from '../audio/foleyEngine';
+import { renderProductFrame } from '../canvas/productRenderer';
 import { renderStudioFrame } from '../canvas/reelsRenderer';
 import { ExportProgress } from '../export/videoExporter';
 import { StudioStrings } from '../i18n/translations';
 import {
   AspectRatioId,
   formatTimecode,
+  ProductAffiliateConfig,
+  ResolvedBrandTheme,
+  StudioMode,
   StudioScript,
   TimelinePlan,
   VIDEO_SPEC,
 } from '../types/studio';
 
 interface ReelsPreviewStageProps {
+  studioMode: StudioMode;
   script: StudioScript;
+  productConfig: ProductAffiliateConfig;
+  productImages: Record<string, HTMLImageElement>;
+  brandTheme: ResolvedBrandTheme;
   plan: TimelinePlan;
   ratio: AspectRatioId;
   seekRequestSec: number | null;
@@ -43,7 +51,11 @@ interface ReelsPreviewStageProps {
 }
 
 export function ReelsPreviewStage({
+  studioMode,
   script,
+  productConfig,
+  productImages,
+  brandTheme,
   plan,
   ratio,
   seekRequestSec,
@@ -152,11 +164,22 @@ export function ReelsPreviewStage({
     const ctx = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d');
     if (!ctx) return;
     try {
-      renderStudioFrame(ctx, script, plan, ratio, timeSec, { showSafeZone });
+      if (studioMode === 'product') {
+        renderProductFrame(ctx, productConfig, plan, ratio, timeSec, {
+          showSafeZone,
+          brandTheme,
+          images: productImages,
+        });
+      } else {
+        renderStudioFrame(ctx, script, plan, ratio, timeSec, {
+          showSafeZone,
+          brandTheme,
+        });
+      }
     } catch {
-      // Keep UI responsive during ratio change
+      // Keep UI responsive during ratio or mode change
     }
-  }, [script, plan, ratio, timeSec, showSafeZone, fontsReady]);
+  }, [studioMode, script, productConfig, productImages, brandTheme, plan, ratio, timeSec, showSafeZone, fontsReady]);
 
   useEffect(() => {
     if (!isPlaying) {

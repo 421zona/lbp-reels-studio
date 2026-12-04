@@ -108,6 +108,28 @@ export interface StudioStrings {
   installIosStep1: string;
   installIosStep2: string;
   offlineBanner: string;
+  // Mode Switch & Product / Affiliate
+  modeEducation: string;
+  modeProduct: string;
+  productStyleMulti: string;
+  productStyleCinemagraph: string;
+  productUploadTitle: string;
+  productUploadHint: string;
+  productShariaNote: string;
+  productNameLabel: string;
+  productValueCompareLabel: string;
+  productValueComparePlaceholder: string;
+  productPriceLabel: string;
+  productHighlightsLabel: string;
+  productHighlightsPlaceholder: string;
+  productCtaLabel: string;
+  productCtaPlaceholder: string;
+  // Brand Kit
+  brandKitTitle: string;
+  brandKitDesc: string;
+  brandCustomPrimary: string;
+  brandCustomAccent: string;
+  brandCustomWatermark: string;
   // Notices
   appliedNotice: string;
   voCopiedNotice: string;
@@ -201,6 +223,28 @@ export const TRANSLATIONS: Record<StudioLang, StudioStrings> = {
     installIosStep1: '1. Ketuk tombol Bagikan (Share) di bilah Safari.',
     installIosStep2: '2. Pilih "Tambahkan ke Layar Utama" (Add to Home Screen).',
     offlineBanner: 'Mode Offline Aktif — Studio tetap berjalan 100% lokal di perangkat.',
+    modeEducation: 'Edukasi / Teks',
+    modeProduct: 'Produk / Affiliate',
+    productStyleMulti: 'Multi-Slide Showcase',
+    productStyleCinemagraph: 'Cinemagraph 15 Detik',
+    productUploadTitle: 'Upload 1–4 Foto Produk (JPG / PNG / WebP)',
+    productUploadHint: 'Diproses 100% lokal di browser tanpa unggah ke server.',
+    productShariaNote:
+      'Pengingat Syariat: Unggah foto objek produk yang bersih tanpa wajah, aurat, atau makhluk bernyawa.',
+    productNameLabel: 'Nama Produk',
+    productValueCompareLabel: 'Nilai Lama → Baru (Opsional)',
+    productValueComparePlaceholder: '100ml -> 250ml atau Rp 99rb -> Rp 49rb',
+    productPriceLabel: 'Harga / Promo',
+    productHighlightsLabel: '2–3 Keunggulan / Bonus Utama (1 baris per poin)',
+    productHighlightsPlaceholder: 'Gratis Ongkir Seluruh Indonesia\nBonus 2 Sachet Tester',
+    productCtaLabel: 'Tombol / Link CTA',
+    productCtaPlaceholder: 'Cek Keranjang Kuning / lynk.id/akunanda',
+    brandKitTitle: 'Multi-Preset Brand Kit',
+    brandKitDesc:
+      'Ganti palet warna & watermark untuk seluruh video dan Cover 4:5 (tersimpan otomatis di browser).',
+    brandCustomPrimary: 'Warna Latar Utama',
+    brandCustomAccent: 'Warna Aksen',
+    brandCustomWatermark: 'Watermark (@akun_anda)',
     appliedNotice: 'Naskah berhasil diterapkan ke kanvas pratinjau.',
     voCopiedNotice: 'Naskah VO bersih (tanpa tag waktu) berhasil disalin ke clipboard.',
     mp4SuccessNotice: 'Video MP4 berhasil dirender dan diunduh.',
@@ -291,6 +335,28 @@ export const TRANSLATIONS: Record<StudioLang, StudioStrings> = {
     installIosStep1: '1. Tap the Share button in Safari toolbar.',
     installIosStep2: '2. Scroll down and tap "Add to Home Screen".',
     offlineBanner: 'Offline Mode — Studio continues running 100% locally on your device.',
+    modeEducation: 'Education / Text',
+    modeProduct: 'Product / Affiliate',
+    productStyleMulti: 'Multi-Slide Showcase',
+    productStyleCinemagraph: 'Cinemagraph 15s',
+    productUploadTitle: 'Upload 1–4 Product Photos (JPG / PNG / WebP)',
+    productUploadHint: 'Processed 100% locally in your browser — never uploaded to any server.',
+    productShariaNote:
+      'Sharia Reminder: Upload clean product object photos only — no faces, awrah, or living creatures.',
+    productNameLabel: 'Product Name',
+    productValueCompareLabel: 'Old → New Value (Optional)',
+    productValueComparePlaceholder: '100ml -> 250ml or $29 -> $14',
+    productPriceLabel: 'Price / Promo',
+    productHighlightsLabel: '2–3 Key Highlights / Bonuses (1 per line)',
+    productHighlightsPlaceholder: 'Free Nationwide Shipping\nBonus 2 Sample Packs',
+    productCtaLabel: 'CTA Button / Link',
+    productCtaPlaceholder: 'Tap Yellow Basket / lynk.id/yourhandle',
+    brandKitTitle: 'Multi-Preset Brand Kit',
+    brandKitDesc:
+      'Switch color palette & watermark across all videos and 4:5 covers (auto-saved locally).',
+    brandCustomPrimary: 'Primary Background',
+    brandCustomAccent: 'Accent Color',
+    brandCustomWatermark: 'Watermark (@yourhandle)',
     appliedNotice: 'Script applied to live canvas preview.',
     voCopiedNotice: 'Clean VO script (no timestamps or prefixes) copied to clipboard.',
     mp4SuccessNotice: 'MP4 video rendered and downloaded.',

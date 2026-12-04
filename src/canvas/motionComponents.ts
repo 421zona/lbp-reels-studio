@@ -2,11 +2,29 @@ import {
   AspectRatioId,
   BRAND_COLORS,
   MotionComponentId,
+  ResolvedBrandTheme,
+  resolveBrandTheme,
   ScriptBlock,
   StudioScript,
   TimelineSegment,
   VIDEO_SPEC,
 } from '../types/studio';
+
+let activeTheme: ResolvedBrandTheme = resolveBrandTheme();
+
+function rgbaHex(hex: string, alpha: number): string {
+  const clean = (hex || '#c9a84c').replace('#', '').trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean.padEnd(6, '0').slice(0, 6);
+  const n = parseInt(full, 16);
+  if (!Number.isFinite(n)) return `rgba(201, 168, 76, ${alpha.toFixed(3)})`;
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha.toFixed(3)})`;
+}
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -121,10 +139,11 @@ function drawKineticLines(
     stabiloColor?: string;
   }
 ): number {
-  const textColor = options?.textColor ?? BRAND_COLORS.ink;
+  const textColor = options?.textColor ?? activeTheme.ink;
   const stabiloIdx = options?.stabiloLineIndex ?? -1;
   const stabiloStart = options?.stabiloStartSec ?? 0.24;
-  const stabiloColor = options?.stabiloColor ?? 'rgba(201, 168, 76, 0.34)';
+  const defaultStabilo = rgbaHex(activeTheme.accent, 0.32);
+  const stabiloColor = options?.stabiloColor ?? defaultStabilo;
 
   let y = startY;
   lines.forEach((line, idx) => {
@@ -134,6 +153,8 @@ function drawKineticLines(
     const alpha = clamp(lineT * 1.5, 0, 1);
 
     ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
     ctx.globalAlpha = alpha;
 
     if (idx === stabiloIdx) {
@@ -142,7 +163,7 @@ function drawKineticLines(
         const lineW = ctx.measureText(line).width;
         const padX = 9;
         // Subtle breathing shimmer so even long holds remain visually alive (<1.2s anti-static)
-        const shimmer = 0.3 + 0.07 * Math.sin(localT * 3.4);
+        const shimmer = 0.28 + 0.07 * Math.sin(localT * 3.4);
         roundedRectPath(
           ctx,
           x - padX,
@@ -152,8 +173,8 @@ function drawKineticLines(
           6
         );
         ctx.fillStyle =
-          stabiloColor === 'rgba(201, 168, 76, 0.34)'
-            ? `rgba(201, 168, 76, ${shimmer.toFixed(3)})`
+          stabiloColor === defaultStabilo
+            ? rgbaHex(activeTheme.accent, shimmer)
             : stabiloColor;
         ctx.fill();
       }
@@ -203,15 +224,15 @@ function drawTiltedCutoutBadge(
   roundedRectPath(ctx, -w / 2, -h / 2, w, h, 6);
   ctx.fillStyle =
     accent === 'gold'
-      ? BRAND_COLORS.gold
+      ? activeTheme.accent
       : accent === 'emerald'
-      ? BRAND_COLORS.emerald
+      ? activeTheme.emerald
       : accent === 'crimson'
-      ? BRAND_COLORS.crimson
-      : BRAND_COLORS.navy;
+      ? activeTheme.crimson
+      : activeTheme.darkBg;
   ctx.fill();
 
-  ctx.fillStyle = accent === 'gold' ? BRAND_COLORS.navy : BRAND_COLORS.white;
+  ctx.fillStyle = accent === 'gold' ? activeTheme.accentTextOnAccent : BRAND_COLORS.white;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, 0, 1);
@@ -378,7 +399,7 @@ function splitComparisonTexts(block: ScriptBlock, script: StudioScript): [string
   if (vsMatch) {
     return [vsMatch[1].trim(), vsMatch[2].trim()];
   }
-  return ['Pola lama tanpa konteks & batasan hasil', block.primary];
+  return ['Cara lama yang kurang terarah', block.primary];
 }
 
 /**
@@ -440,11 +461,11 @@ function renderAHeroCapacityGauge(
   ctx.save();
   ctx.translate(0, (1 - sp) * 28 + floatY);
 
-  // Main Hero Gauge Card (active 3.5px Matte Gold border)
+  // Main Hero Gauge Card (active 3.5px accent border)
   roundedRectPath(ctx, sx, startY + 22, sw, cardH, 24);
-  ctx.fillStyle = BRAND_COLORS.white;
+  ctx.fillStyle = activeTheme.cardBg;
   ctx.fill();
-  ctx.strokeStyle = BRAND_COLORS.gold;
+  ctx.strokeStyle = activeTheme.accent;
   ctx.lineWidth = 3.5;
   ctx.stroke();
 
@@ -452,14 +473,21 @@ function renderAHeroCapacityGauge(
 
   // 92px Hero Metric Counter
   ctx.font = '700 92px "Space Grotesk", sans-serif';
-  ctx.fillStyle = BRAND_COLORS.ink;
+  ctx.fillStyle = activeTheme.ink;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText(displayNum, sx + 42, startY + 74);
 
   // Metric sub-label
+  const combinedCopy = `${block.primary} ${block.secondary || ''} ${metric.label}`.toLowerCase();
+  const isDangerAlert = /\b(bocor|bahaya|gagal|salah|boros|rugi|fatal|lambat|awas|stop|jangan|mitos|jebakan|terbuang|risiko|over)\b/i.test(
+    combinedCopy
+  ) && !/\b(aman|akurat|hemat|relevan|cepat|efisien|optimal|berhasil|naik|meningkat|stabil)\b/i.test(combinedCopy);
+  const statusAccent = isDangerAlert ? activeTheme.crimson : activeTheme.emerald;
+  const statusLabel = isDangerAlert ? 'PERINGATAN KAPASITAS' : 'STATUS OPTIMAL · AMAN';
+
   ctx.font = '700 22px "JetBrains Mono", monospace';
-  ctx.fillStyle = BRAND_COLORS.emerald;
+  ctx.fillStyle = statusAccent;
   ctx.fillText(metric.label.toUpperCase().slice(0, 34), sx + 42, startY + 186);
 
   // Segmented Capacity Bar (20 cells)
@@ -479,53 +507,59 @@ function renderAHeroCapacityGauge(
     ctx.globalAlpha = cellPulse;
     roundedRectPath(ctx, cx, barY, cellW, 34, 6);
     ctx.fillStyle = !active
-      ? BRAND_COLORS.inactiveCard
+      ? activeTheme.inactiveCard
+      : isDangerAlert
+      ? i >= 14
+        ? activeTheme.crimson
+        : activeTheme.accent
       : i >= 16
-      ? BRAND_COLORS.gold
-      : BRAND_COLORS.emerald;
+      ? activeTheme.accent
+      : activeTheme.emerald;
     ctx.fill();
     ctx.restore();
   }
 
-  // Pulsing Warning / Insight Card (Anti-diam continuous heartbeat border)
+  // Status Insight Card: Emerald for positive/safe metrics, Crimson strictly for danger warnings
   const warnY = startY + 306;
   const warnH = isWide ? 195 : 270;
   const pulse = 0.5 + 0.5 * Math.sin(localT * 5.2);
 
   roundedRectPath(ctx, barX, warnY, barW, warnH, 18);
-  ctx.fillStyle = `rgba(232, 76, 76, ${(0.055 + pulse * 0.045).toFixed(3)})`;
+  ctx.fillStyle = rgbaHex(statusAccent, 0.06 + pulse * 0.04);
   ctx.fill();
-  ctx.strokeStyle = `rgba(232, 76, 76, ${(0.35 + pulse * 0.5).toFixed(3)})`;
-  ctx.lineWidth = 2.5 + pulse * 1.5;
+  ctx.strokeStyle = rgbaHex(statusAccent, 0.36 + pulse * 0.44);
+  ctx.lineWidth = 2.5 + pulse * 1.4;
   ctx.stroke();
 
-  // Pulsing alert dot (pure circle)
+  // Pulsing status dot (pure geometric circle)
   ctx.beginPath();
   ctx.arc(barX + 34, warnY + 36, 7 + pulse * 2.5, 0, Math.PI * 2);
-  ctx.fillStyle = BRAND_COLORS.crimson;
+  ctx.fillStyle = statusAccent;
   ctx.fill();
 
   ctx.font = '700 18px "JetBrains Mono", monospace';
-  ctx.fillStyle = BRAND_COLORS.crimson;
-  ctx.fillText('INDIKATOR KAPASITAS AKTIF', barX + 54, warnY + 26);
+  ctx.fillStyle = statusAccent;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(statusLabel, barX + 54, warnY + 26);
 
   ctx.font = isWide ? '700 32px "Space Grotesk", sans-serif' : '700 36px "Space Grotesk", sans-serif';
   const copyText = block.kind === 'angka' ? `${block.primary} ${block.secondary || ''}`.trim() : block.primary;
   const lines = wrapText(ctx, copyText, barW - 56, isWide ? 2 : 4);
   drawKineticLines(ctx, lines, barX + 28, warnY + 68, isWide ? 42 : 48, localT - 0.12, {
-    textColor: BRAND_COLORS.ink,
+    textColor: activeTheme.ink,
     stabiloLineIndex: 0,
     stabiloStartSec: 0.35,
   });
 
-  drawAliveCardHairline(ctx, barX, startY + cardH - 8, barW, prog, BRAND_COLORS.emerald);
+  drawAliveCardHairline(ctx, barX, startY + cardH - 8, barW, prog, statusAccent);
   ctx.restore();
 }
 
 /** 2. Dim-and-Overlay Focus with Tilted Cut-Out Strip Badges (-2 deg to +2 deg) */
 function renderADimOverlayBadges(
   ctx: CanvasRenderingContext2D,
-  script: StudioScript,
+  _script: StudioScript,
   block: ScriptBlock,
   ratio: AspectRatioId,
   startY: number,
@@ -541,48 +575,36 @@ function renderADimOverlayBadges(
   const activeT = Math.max(0, localT - dropOffset);
   const prog = clamp(localT / Math.max(0.5, segDur), 0, 1);
 
-  // Background Dimmed Context Cards (Active Focus Dimming layer)
-  const dimAlpha = hasSilenceDrop && localT < dropOffset ? 0.65 : 0.34;
+  // Symmetric borderless editorial backing cards (zero duplicate heading text, zero stray placeholders)
+  const dimAlpha = hasSilenceDrop && localT < dropOffset ? 0.62 : 0.42;
+  const frameH = isWide ? 460 : 620;
+  const backY = startY + (isWide ? 42 : 66);
   ctx.save();
   ctx.globalAlpha = dimAlpha;
 
-  const bgCards = [
-    script.konsep || 'Kebiasaan lama yang memperlambat hasil kerja harian',
-    'Instruksi panjang tanpa arah yang jelas membuat fokus pecah',
-  ];
-  bgCards.forEach((txt, i) => {
-    const cy = startY + 20 + i * (isWide ? 165 : 210);
-    roundedRectPath(ctx, sx, cy, sw, isWide ? 136 : 168, 20);
-    ctx.fillStyle = BRAND_COLORS.inactiveCard;
-    ctx.fill();
-    ctx.font = '600 26px "Plus Jakarta Sans", sans-serif';
-    ctx.fillStyle = BRAND_COLORS.mutedInk;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    const bl = wrapText(ctx, txt, sw - 70, 2);
-    bl.forEach((l, li) => ctx.fillText(l, sx + 34, cy + 36 + li * 36));
-  });
+  roundedRectPath(ctx, sx + 28, backY - 22, sw - 56, frameH, 24);
+  ctx.fillStyle = activeTheme.inactiveCard;
+  ctx.fill();
+
+  roundedRectPath(ctx, sx + 14, backY + 22, sw - 28, frameH, 24);
+  ctx.fillStyle = activeTheme.inactiveCard;
+  ctx.fill();
   ctx.restore();
 
-  // During 0.35s True-Silence Drop: clean tense anticipation bar before slam-in
+  // During 0.35s True-Silence Drop: clean tense anticipation hairline before slam-in (no technical text)
   if (hasSilenceDrop && localT < dropOffset) {
     const dropProg = localT / dropOffset;
-    roundedRectPath(ctx, sx, startY + (isWide ? 210 : 320), sw * dropProg, 6, 3);
-    ctx.fillStyle = BRAND_COLORS.gold;
+    const barW = sw * 0.56 * dropProg;
+    roundedRectPath(ctx, sx + (sw - barW) / 2, startY + (isWide ? 240 : 340), Math.max(16, barW), 6, 3);
+    ctx.fillStyle = activeTheme.accent;
     ctx.fill();
     return;
   }
 
-  // Soft paper dim veil
-  const veilAlpha = easeOutCubic(clamp(activeT / 0.25, 0, 1)) * 0.45;
-  ctx.fillStyle = `rgba(10, 15, 30, ${veilAlpha.toFixed(3)})`;
-  roundedRectPath(ctx, sx - 12, startY + 8, sw + 24, isWide ? 540 : 730, 26);
-  ctx.fill();
-
-  // Elevated Sharp Focus Overlay Card
+  // Elevated Sharp Focus Overlay Card (centered cleanly over symmetric backing frames)
   const sp = springEase(clamp(activeT / 0.38, 0, 1));
-  const cardY = startY + (isWide ? 96 : 160);
-  const cardH = isWide ? 360 : 460;
+  const cardY = startY + (isWide ? 90 : 148);
+  const cardH = isWide ? 375 : 495;
   const floatY = Math.sin(activeT * 2.4) * 3;
 
   ctx.save();
@@ -593,34 +615,25 @@ function renderADimOverlayBadges(
 
   // Hard editorial shadow
   roundedRectPath(ctx, sx + 10, cardY + 12, sw, cardH, 24);
-  ctx.fillStyle = 'rgba(10, 15, 30, 0.24)';
+  ctx.fillStyle = 'rgba(10, 15, 30, 0.18)';
   ctx.fill();
 
   roundedRectPath(ctx, sx, cardY, sw, cardH, 24);
-  ctx.fillStyle = BRAND_COLORS.white;
+  ctx.fillStyle = activeTheme.cardBg;
   ctx.fill();
-  ctx.strokeStyle = BRAND_COLORS.gold;
+  ctx.strokeStyle = activeTheme.accent;
   ctx.lineWidth = 3.5;
   ctx.stroke();
 
-  // 3 Tilted Cut-Out Strip Badges (-2 deg, +1.8 deg, -1.4 deg)
-  drawTiltedCutoutBadge(ctx, 'FOKUS UTAMA', sx + 34, cardY - 22, activeT, -2, 'gold');
-  drawTiltedCutoutBadge(
-    ctx,
-    hasSilenceDrop ? 'KLIMAKS HENING' : 'INTI POLA',
-    sx + (isWide ? 310 : 280),
-    cardY - 18,
-    activeT - 0.12,
-    1.8,
-    'navy'
-  );
+  // Natural beginner-friendly cutout badges (never render "KLIMAKS HENING" visually)
+  drawTiltedCutoutBadge(ctx, 'INTI SOLUSI', sx + 34, cardY - 22, activeT, -2, 'gold');
 
   ctx.font = isWide ? '700 44px "Space Grotesk", sans-serif' : '700 48px "Space Grotesk", sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   const lines = wrapText(ctx, block.primary, sw - 84, isWide ? 3 : 5);
-  drawKineticLines(ctx, lines, sx + 42, cardY + 66, isWide ? 56 : 62, activeT, {
-    textColor: BRAND_COLORS.ink,
+  drawKineticLines(ctx, lines, sx + 42, cardY + 72, isWide ? 56 : 62, activeT, {
+    textColor: activeTheme.ink,
     stabiloLineIndex: Math.min(1, Math.max(0, lines.length - 1)),
     stabiloStartSec: 0.28,
   });
@@ -628,15 +641,15 @@ function renderADimOverlayBadges(
   // Bottom tilted strip badge (+1.6 deg)
   drawTiltedCutoutBadge(
     ctx,
-    'TERKUNCI · LBP',
-    sx + sw - 260,
+    'POIN UTAMA',
+    sx + sw - 235,
     cardY + cardH - 26,
-    activeT - 0.28,
+    activeT - 0.24,
     1.6,
     'emerald'
   );
 
-  drawAliveCardHairline(ctx, sx + 42, cardY + cardH - 42, sw - 290, prog, BRAND_COLORS.gold);
+  drawAliveCardHairline(ctx, sx + 42, cardY + cardH - 42, sw - 290, prog, activeTheme.accent);
   ctx.restore();
 }
 
@@ -658,19 +671,21 @@ function renderAWrongStrikethroughStamp(
   const slamT = Math.max(0, localT - dropSec);
   const prog = clamp(localT / Math.max(0.5, segDur), 0, 1);
 
-  const wrongCardH = isWide ? 265 : 365;
+  const wrongCardY = startY + 26;
+  const wrongCardH = isWide ? 275 : 378;
   const dimFactor = easeOutCubic(clamp(slamT / 0.3, 0, 1));
 
   // Top Wrong-Habit Card that dims and gets crimson strikethrough
   ctx.save();
-  roundedRectPath(ctx, sx, startY + 24, sw, wrongCardH, 22);
-  ctx.fillStyle = dimFactor > 0.3 ? BRAND_COLORS.inactiveCard : BRAND_COLORS.white;
+  roundedRectPath(ctx, sx, wrongCardY, sw, wrongCardH, 22);
+  ctx.fillStyle = dimFactor > 0.3 ? activeTheme.inactiveCard : activeTheme.cardBg;
   ctx.fill();
-  ctx.strokeStyle = `rgba(232, 76, 76, ${(0.25 + dimFactor * 0.55).toFixed(3)})`;
+  ctx.strokeStyle = rgbaHex(activeTheme.crimson, 0.25 + dimFactor * 0.55);
   ctx.lineWidth = 3;
   ctx.stroke();
 
-  drawTiltedCutoutBadge(ctx, 'JEBAKAN UMUM', sx + 36, startY + 4, localT, -1.8, 'crimson');
+  // Pill bottom ends at startY + 48; text starts at startY + 86 (>= 38px vertical clearance > 24px min)
+  drawTiltedCutoutBadge(ctx, 'JEBAKAN UMUM', sx + 36, startY + 6, localT, -1.8, 'crimson');
 
   ctx.save();
   ctx.globalAlpha = 1 - dimFactor * 0.46;
@@ -679,15 +694,15 @@ function renderAWrongStrikethroughStamp(
   ctx.textBaseline = 'top';
   const lines = wrapText(ctx, block.primary, sw - 84, isWide ? 3 : 4);
   lines.forEach((line, i) => {
-    const ly = startY + 78 + i * 54;
-    ctx.fillStyle = BRAND_COLORS.ink;
+    const ly = startY + 88 + i * 54;
+    ctx.fillStyle = activeTheme.ink;
     ctx.fillText(line, sx + 42, ly);
 
     // Animated horizontal crimson strikethrough per line right after 0.35s drop
     const lineStrike = easeOutQuart(clamp((slamT - i * 0.06) / 0.28, 0, 1));
     if (lineStrike > 0.01) {
       const lw = ctx.measureText(line).width;
-      ctx.strokeStyle = BRAND_COLORS.crimson;
+      ctx.strokeStyle = activeTheme.crimson;
       ctx.lineWidth = 7;
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -703,15 +718,15 @@ function renderAWrongStrikethroughStamp(
     ctx,
     '✕ BUKAN INI',
     sx + sw - (isWide ? 240 : 190),
-    startY + wrongCardH - 42,
+    wrongCardY + wrongCardH - 46,
     slamT,
-    BRAND_COLORS.crimson
+    activeTheme.crimson
   );
   ctx.restore();
 
-  // Bottom Corrective Anchor Strip (appears cleanly post-impact)
-  const fixY = startY + wrongCardH + 54;
-  const fixH = isWide ? 210 : 300;
+  // Bottom Corrective Anchor Strip (only shows block.secondary or concise action guidance)
+  const fixY = wrongCardY + wrongCardH + 34;
+  const fixH = isWide ? 205 : 290;
   const fixSp = springEase(clamp((slamT - 0.14) / 0.4, 0, 1));
 
   ctx.save();
@@ -719,30 +734,29 @@ function renderAWrongStrikethroughStamp(
   ctx.translate(0, (1 - fixSp) * 26);
 
   roundedRectPath(ctx, sx, fixY, sw, fixH, 22);
-  ctx.fillStyle = BRAND_COLORS.navy;
+  ctx.fillStyle = activeTheme.darkBg;
   ctx.fill();
-  ctx.strokeStyle = BRAND_COLORS.gold;
+  ctx.strokeStyle = activeTheme.accent;
   ctx.lineWidth = 3.5;
   ctx.stroke();
 
   ctx.font = '700 19px "JetBrains Mono", monospace';
-  ctx.fillStyle = BRAND_COLORS.gold;
+  ctx.fillStyle = activeTheme.accent;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText('KOREKSI POLA · STOP KEBIASAAN BOCOR', sx + 40, fixY + 30);
+  ctx.fillText('SOLUSI PRAKTIS', sx + 40, fixY + 30);
 
   ctx.font = isWide ? '700 32px "Space Grotesk", sans-serif' : '700 34px "Space Grotesk", sans-serif';
-  const fixMsg =
-    block.secondary || 'Kunci konteks, peran, dan batasan format di tiga baris awal sebelum menekan kirim.';
+  const fixMsg = block.secondary || 'Terapkan langkah terstruktur dan spesifik agar hasil langsung rapi.';
   const fixLines = wrapText(ctx, fixMsg, sw - 80, isWide ? 2 : 4);
   drawKineticLines(ctx, fixLines, sx + 40, fixY + 74, 46, Math.max(0, slamT - 0.14), {
-    textColor: BRAND_COLORS.white,
+    textColor: activeTheme.textOnDark,
     stabiloLineIndex: 0,
     stabiloStartSec: 0.22,
-    stabiloColor: 'rgba(201, 168, 76, 0.28)',
+    stabiloColor: rgbaHex(activeTheme.accent, 0.28),
   });
 
-  drawAliveCardHairline(ctx, sx + 40, fixY + fixH - 22, sw - 80, prog, BRAND_COLORS.gold);
+  drawAliveCardHairline(ctx, sx + 40, fixY + fixH - 22, sw - 80, prog, activeTheme.accent);
   ctx.restore();
 }
 
@@ -1219,16 +1233,17 @@ function renderCDualLaneRace(
 
   const cardH = isWide ? 550 : Math.min(885, 1235 - startY - 20);
   roundedRectPath(ctx, sx, startY + 20, sw, cardH, 24);
-  ctx.fillStyle = BRAND_COLORS.white;
+  ctx.fillStyle = activeTheme.cardBg;
   ctx.fill();
-  ctx.strokeStyle = BRAND_COLORS.gold;
+  ctx.strokeStyle = activeTheme.accent;
   ctx.lineWidth = 3.5;
   ctx.stroke();
 
-  drawTiltedCutoutBadge(ctx, 'DUAL-LANE SPEED RACE', sx + 38, startY, localT, -2, 'gold');
+  drawTiltedCutoutBadge(ctx, 'PERBANDINGAN KECEPATAN', sx + 32, startY, localT, -2, 'gold');
 
-  const padX = sx + 42;
-  const laneW = sw - 84;
+  // Strictly x = cardX + 32 and maxWidth = cardWidth - 64 so text never overflows left or right
+  const padX = sx + 32;
+  const laneW = sw - 64;
   const raceT = clamp((localT - 0.15) / Math.max(1.1, segDur * 0.62), 0, 1);
 
   // Lane 1: Jalur Lama (slow crimson, crawls to ~36%)
@@ -1237,69 +1252,74 @@ function renderCDualLaneRace(
   const oldSeconds = (raceT * 47.4).toFixed(1);
 
   ctx.font = '700 19px "JetBrains Mono", monospace';
-  ctx.fillStyle = BRAND_COLORS.crimson;
+  ctx.fillStyle = activeTheme.crimson;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText('✕ JALUR LAMA (LAMBAT)', padX, lane1Y);
+  ctx.fillText('✕ CARA LAMA (LAMBAT)', padX, lane1Y);
   ctx.textAlign = 'right';
   ctx.fillText(`${oldSeconds} mnt`, padX + laneW, lane1Y);
 
   roundedRectPath(ctx, padX, lane1Y + 32, laneW, 56, 14);
-  ctx.fillStyle = BRAND_COLORS.inactiveCard;
+  ctx.fillStyle = activeTheme.inactiveCard;
   ctx.fill();
 
   const oldBarW = Math.max(46, laneW * oldProg);
   roundedRectPath(ctx, padX, lane1Y + 32, oldBarW, 56, 14);
-  ctx.fillStyle = BRAND_COLORS.crimson;
+  ctx.fillStyle = activeTheme.crimson;
   ctx.fill();
 
   ctx.font = '500 24px "Plus Jakarta Sans", sans-serif';
-  ctx.fillStyle = BRAND_COLORS.mutedInk;
+  ctx.fillStyle = activeTheme.mutedInk;
   ctx.textAlign = 'left';
-  const oldLines = wrapText(ctx, oldText, laneW, 2);
+  ctx.textBaseline = 'top';
+  const oldLines = wrapText(ctx, oldText, laneW, 3);
   oldLines.forEach((l, i) => ctx.fillText(l, padX, lane1Y + 102 + i * 32));
 
-  // Lane 2: Jalur LBP (fast emerald/gold surge to 100% finish line!)
-  const lane2Y = startY + (isWide ? 295 : 340);
+  // Lane 2: Jalur Terstruktur (fast emerald/accent surge to 100% finish line!)
+  const lane2Y = startY + (isWide ? 295 : 352);
   const fastProg = easeOutQuart(clamp(raceT * 1.35, 0, 1));
   const fastSeconds = (Math.min(1, raceT * 1.35) * 9.2).toFixed(1);
 
   ctx.font = '700 19px "JetBrains Mono", monospace';
-  ctx.fillStyle = BRAND_COLORS.emerald;
+  ctx.fillStyle = activeTheme.emerald;
   ctx.textAlign = 'left';
-  ctx.fillText('✓ JALUR LBP (TERSTRUKTUR)', padX, lane2Y);
+  ctx.textBaseline = 'top';
+  ctx.fillText('✓ CARA TERSTRUKTUR', padX, lane2Y);
   ctx.textAlign = 'right';
   ctx.fillText(`${fastSeconds} mnt`, padX + laneW, lane2Y);
 
   roundedRectPath(ctx, padX, lane2Y + 32, laneW, 64, 14);
-  ctx.fillStyle = 'rgba(30, 130, 92, 0.12)';
+  ctx.fillStyle = rgbaHex(activeTheme.emerald, 0.12);
   ctx.fill();
 
   const fastBarW = Math.max(54, laneW * fastProg);
   roundedRectPath(ctx, padX, lane2Y + 32, fastBarW, 64, 14);
-  ctx.fillStyle = BRAND_COLORS.emerald;
+  ctx.fillStyle = activeTheme.emerald;
   ctx.fill();
 
-  // Gold speed nose cap
+  // Accent speed nose cap
   roundedRectPath(ctx, padX + fastBarW - 22, lane2Y + 32, 22, 64, 10);
-  ctx.fillStyle = BRAND_COLORS.gold;
+  ctx.fillStyle = activeTheme.accent;
   ctx.fill();
 
-  // Finish flag geometric check stripe on right edge
+  // Finish flag badge on right edge
   if (fastProg > 0.92) {
     const finishT = (fastProg - 0.92) / 0.08;
     drawTiltedCutoutBadge(ctx, 'SELESAI 5× LEBIH CEPAT', padX + laneW - 320, lane2Y - 48, finishT * 0.4, 1.5, 'gold');
   }
 
+  // Strictly reset textAlign to left before wrapping & rendering green lane copy
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
   ctx.font = isWide ? '700 32px "Space Grotesk", sans-serif' : '700 36px "Space Grotesk", sans-serif';
   const newLines = wrapText(ctx, newText, laneW, isWide ? 2 : 4);
   drawKineticLines(ctx, newLines, padX, lane2Y + 114, isWide ? 44 : 48, localT - 0.25, {
-    textColor: BRAND_COLORS.ink,
+    textColor: activeTheme.ink,
     stabiloLineIndex: 0,
     stabiloStartSec: 0.5,
   });
 
-  drawAliveCardHairline(ctx, padX, startY + cardH - 12, laneW, prog, BRAND_COLORS.emerald);
+  drawAliveCardHairline(ctx, padX, startY + cardH - 12, laneW, prog, activeTheme.emerald);
 }
 
 /**
@@ -1654,12 +1674,12 @@ function renderDBorderlessPinDot(
   const isWide = ratio === '16:9';
   const prog = clamp(localT / Math.max(0.5, segDur), 0, 1);
 
-  // Build 3 visible contextual parts so the Single Dynamic Pin-Dot visibly glides 01 -> 02 -> 03
+  // Build visible contextual parts from actual script blocks only (zero stray placeholder sentences)
   const stepItems = [
     blockIdx > 0 ? script.blocks[blockIdx - 1]?.primary : script.konsep,
     block.primary,
-    script.blocks[blockIdx + 1]?.primary ?? 'Kunci format keluaran agar siap langsung digunakan.',
-  ];
+    script.blocks[blockIdx + 1]?.primary ?? script.cta,
+  ].filter(Boolean);
   const activeSlot = 1; // Middle slot is the current active step
 
   // Dynamic Pin-Dot badge header
@@ -1776,21 +1796,21 @@ function renderDPromptTerminal(
   ctx.save();
   ctx.translate(0, (1 - sp) * 24);
 
-  // Dark Terminal Surface (#0d1324)
+  // Dark Terminal Surface
   roundedRectPath(ctx, sx, cardY, sw, cardH, 24);
-  ctx.fillStyle = BRAND_COLORS.terminalBg;
+  ctx.fillStyle = activeTheme.terminalBg;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(201, 168, 76, 0.55)';
+  ctx.strokeStyle = rgbaHex(activeTheme.accent, 0.6);
   ctx.lineWidth = 3;
   ctx.stroke();
 
-  // Top Terminal Bar + Dynamic Pin-Dot badge
+  // Top Terminal Bar
   roundedRectPath(ctx, sx, cardY, sw, 68, 24);
-  ctx.fillStyle = '#151d33';
+  ctx.fillStyle = activeTheme.darkCard;
   ctx.fill();
   ctx.fillRect(sx, cardY + 42, sw, 26);
 
-  const dotColors = ['#e84c4c', '#c9a84c', '#1e825c'];
+  const dotColors = [activeTheme.crimson, activeTheme.accent, activeTheme.emerald];
   dotColors.forEach((c, i) => {
     ctx.beginPath();
     ctx.arc(sx + 36 + i * 24, cardY + 34, 7, 0, Math.PI * 2);
@@ -1799,10 +1819,10 @@ function renderDPromptTerminal(
   });
 
   ctx.font = '700 18px "JetBrains Mono", monospace';
-  ctx.fillStyle = BRAND_COLORS.gold;
+  ctx.fillStyle = activeTheme.accent;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`BAGIAN ${String(blockIdx + 1).padStart(2, '0')} · PROMPT TERMINAL`, sx + sw - 34, cardY + 34);
+  ctx.fillText('CONTOH PERINTAH SIAP SALIN', sx + sw - 34, cardY + 34);
 
   // Character-by-character typing calculation synced to 72% of segment duration
   const promptText = block.primary;
@@ -2234,8 +2254,10 @@ export function renderLbpMotionComponent(
   ratio: AspectRatioId,
   stageTop: number,
   localT: number,
-  segDur: number
+  segDur: number,
+  theme?: ResolvedBrandTheme
 ): void {
+  activeTheme = theme ?? resolveBrandTheme();
   const hasSilenceDrop = Boolean(seg.hasAutoSilenceDrop || block.kind === 'hening');
 
   switch (componentId) {

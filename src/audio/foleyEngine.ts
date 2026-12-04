@@ -465,12 +465,41 @@ export function buildFoleyCuesForPlan(plan: TimelinePlan): FoleyCue[] {
           }
         }
       }
-    } else if (seg.kind === 'outro') {
-      pushCue(seg.startSec, 'whoosh', 'Tirai Outro Gelap Naik', 0.92);
+    } else if (seg.kind === 'product_decode') {
+      // Cinemagraph 1.3s-2.6s: Kinetic Text Decode / Scramble synced with Keyboard & Paper Flick Foley
+      const keyCount = 6;
+      const span = Math.max(0.4, (seg.endSec - seg.startSec) * 0.72);
+      for (let k = 0; k < keyCount; k++) {
+        const kt = seg.startSec + (k / keyCount) * span;
+        pushCue(kt, 'keypress', k === 0 ? 'Kinetic Text Decode' : 'Decode Key', k % 2 === 0 ? 0.92 : 0.78);
+      }
+      pushCue(Math.max(seg.startSec + 0.1, seg.endSec - 0.18), 'flick', 'Kunci Judul Produk', 0.94);
+    } else if (seg.kind === 'product_showcase') {
+      pushCue(seg.startSec + 0.15, 'flick', 'Sorotan Foto Produk', 0.86);
+    } else if (seg.kind === 'product_upgrade') {
+      // Cinemagraph 6.0s-12.5s: Spec/Value Upgrade strike -> jumbo new value -> promo + 2 corner badges
+      pushCue(seg.startSec + 0.05, 'flick', 'Blok Spec / Value Upgrade', 0.92);
+      pushCue(seg.startSec + 0.55, 'thud', 'Coret Nilai Lama', 0.94);
+      pushCue(seg.startSec + 1.1, 'snap', 'Nilai Baru Jumbo Terkunci', 1.0);
+      if (seg.startSec + 2.1 < seg.endSec - 0.2) {
+        pushCue(seg.startSec + 2.1, 'flick', 'Badge Bonus Sudut', 0.9);
+      }
+    } else if (seg.kind === 'product_slide') {
+      // Multi-Slide Showcase: Gold-Edge Wipe between slides + tilted price badge flick
+      if ((seg.photoIndex ?? 0) > 0) {
+        pushCue(seg.startSec, 'whoosh', `Gold-Edge Wipe Slide 0${(seg.photoIndex ?? 0) + 1}`, 0.9);
+      }
+      pushCue(seg.startSec + 0.24, 'flick', `Kartu Foto Produk 0${(seg.photoIndex ?? 0) + 1}`, 0.92);
+      const badgeSnap = seg.startSec + Math.min((seg.endSec - seg.startSec) * 0.45, 1.0);
+      if (badgeSnap < seg.endSec - 0.15) {
+        pushCue(badgeSnap, 'snap', 'Badge Harga Miring -2°', 0.95);
+      }
+    } else if (seg.kind === 'outro' || seg.kind === 'product_outro') {
+      pushCue(seg.startSec, 'whoosh', 'Tirai Outro Naik', 0.92);
       pushCue(
-        Math.min(seg.endSec - 0.2, seg.startSec + 0.4),
+        Math.min(seg.endSec - 0.2, seg.startSec + 0.42),
         'snap',
-        'Ripple Tombol Emerald',
+        'Ripple Tombol CTA',
         1.0
       );
     }

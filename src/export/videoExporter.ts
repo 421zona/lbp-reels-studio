@@ -5,6 +5,7 @@ import {
   renderFullFoleyTrack,
   renderSharedMasterAudio,
 } from '../audio/foleyEngine';
+import { renderProductCoverCanvas, renderProductFrame } from '../canvas/productRenderer';
 import { renderCoverOrThumbnailCanvas, renderStudioFrame } from '../canvas/reelsRenderer';
 import {
   AspectRatioId,
@@ -12,9 +13,14 @@ import {
   buildTimelinePlan,
   DurationPresetId,
   generateCleanVoText,
+  generateProductCleanVoText,
+  generateProductSyncedSrt,
   generateSyncedSrt,
   MotionArchetypeId,
+  ProductAffiliateConfig,
+  ResolvedBrandTheme,
   slugifyFilename,
+  StudioMode,
   StudioScript,
   TimelinePlan,
   VIDEO_SPEC,
@@ -26,12 +32,41 @@ export interface ExportProgress {
   label: string;
 }
 
+export interface ExportRenderOptions {
+  mode?: StudioMode;
+  productConfig?: ProductAffiliateConfig;
+  productImages?: Record<string, HTMLImageElement>;
+  brandTheme?: ResolvedBrandTheme;
+}
+
 export interface Mp4ExportResult {
   blob: Blob;
   extension: 'mp4' | 'webm';
   engine: 'webcodecs' | 'mediarecorder';
   hasAudio: boolean;
   audioNote?: string;
+}
+
+function drawExportFrame(
+  ctx: CanvasRenderingContext2D,
+  script: StudioScript,
+  plan: TimelinePlan,
+  ratio: AspectRatioId,
+  timeSec: number,
+  renderOpts?: ExportRenderOptions
+): void {
+  if (renderOpts?.mode === 'product' && renderOpts.productConfig) {
+    renderProductFrame(ctx, renderOpts.productConfig, plan, ratio, timeSec, {
+      showSafeZone: false,
+      brandTheme: renderOpts.brandTheme,
+      images: renderOpts.productImages,
+    });
+  } else {
+    renderStudioFrame(ctx, script, plan, ratio, timeSec, {
+      showSafeZone: false,
+      brandTheme: renderOpts?.brandTheme,
+    });
+  }
 }
 
 /**
@@ -171,7 +206,8 @@ async function exportVideoViaMediaRecorder(
   plan: TimelinePlan,
   ratio: AspectRatioId,
   onProgress?: (progress: ExportProgress) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  renderOpts?: ExportRenderOptions
 ): Promise<Mp4ExportResult> {
   if (typeof MediaRecorder === 'undefined') {
     throw new Error(
@@ -195,7 +231,7 @@ async function exportVideoViaMediaRecorder(
   }
 
   // Render first frame before captureStream starts
-  renderStudioFrame(ctx, script, plan, ratio, 0, { showSafeZone: false });
+  drawExportFrame(ctx, script, plan, ratio, 0, renderOpts);
 
   if (typeof canvas.captureStream !== 'function') {
     throw new Error('Perangkat ini tidak mendukung captureStream pada Canvas untuk perekaman video.');
@@ -298,7 +334,7 @@ async function exportVideoViaMediaRecorder(
         }
         const elapsedSec = (performance.now() - startPerf) / 1000;
         const clampedT = Math.min(plan.totalDurationSec, elapsedSec);
-        renderStudioFrame(ctx, script, plan, ratio, clampedT, { showSafeZone: false });
+        drawExportFrame(ctx, script, plan, ratio, clampedT, renderOpts);
 
         const pct = Math.min(95, Math.round(5 + (clampedT / plan.totalDurationSec) * 90));
         onProgress?.({
@@ -356,7 +392,8 @@ export async function exportVideoToMp4(
   plan: TimelinePlan,
   ratio: AspectRatioId,
   onProgress?: (progress: ExportProgress) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  renderOpts?: ExportRenderOptions
 ): Promise<Mp4ExportResult> {
   const checkAbort = () => {
     if (signal?.aborted) {
@@ -373,7 +410,7 @@ export async function exportVideoToMp4(
   const videoConfig = await resolveVideoConfig(ratio);
   if (!videoConfig) {
     // Seamless Safari iOS/iPadOS automatic fallback
-    return exportVideoViaMediaRecorder(script, plan, ratio, onProgress, signal);
+    return exportVideoViaMediaRecorder(script, plan, ratio, onProgress, signal, renderOpts);
   }
 
   const cfgDim = VIDEO_SPEC.ratios[ratio];
@@ -465,7 +502,7 @@ export async function exportVideoToMp4(
       }
 
       const timeSec = frameIdx / plan.fps;
-      renderStudioFrame(ctx, script, plan, ratio, timeSec, { showSafeZone: false });
+      drawExportFrame(ctx, script, plan, ratio, timeSec, renderOpts);
 
       const timestamp = Math.round((frameIdx * 1_000_000) / plan.fps);
       const frame = new VideoFrame(canvas, {
@@ -601,7 +638,7 @@ export async function exportVideoToMp4(
 
     // Automatic seamless fallback to Safari/MediaRecorder if WebCodecs fails mid-flight
     if (typeof MediaRecorder !== 'undefined') {
-      return exportVideoViaMediaRecorder(script, plan, ratio, onProgress, signal);
+      return exportVideoViaMediaRecorder(script, plan, ratio, onProgress, signal, renderOpts);
     }
 
     throw err;
@@ -614,12 +651,22 @@ export async function exportVideoToMp4(
 export async function exportCoverOrThumbnailPng(
   script: StudioScript,
   plan: TimelinePlan,
-  ratio: AspectRatioId
+  ratio: AspectRatioId,
+  renderOpts?: ExportRenderOptions
 ): Promise<Blob> {
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     await document.fonts.ready;
   }
-  const coverCanvas = renderCoverOrThumbnailCanvas(script, plan, ratio);
+  const coverCanvas =
+    renderOpts?.mode === 'product' && renderOpts.productConfig
+      ? renderProductCoverCanvas(
+          renderOpts.productConfig,
+          plan,
+          ratio,
+          renderOpts.brandTheme,
+          renderOpts.productImages
+        )
+      : renderCoverOrThumbnailCanvas(script, plan, ratio, renderOpts?.brandTheme);
   return new Promise<Blob>((resolve, reject) => {
     coverCanvas.toBlob((blob) => {
       if (!blob) reject(new Error('Gagal menghasilkan file PNG.'));
@@ -640,9 +687,12 @@ export async function exportSinglePackageZip(
   plan: TimelinePlan,
   ratio: AspectRatioId,
   onProgress?: (progress: ExportProgress) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  renderOpts?: ExportRenderOptions
 ): Promise<{ blob: Blob; filename: string; engine: 'webcodecs' | 'mediarecorder' }> {
-  const slug = slugifyFilename(script.hook, 'lbp-studio');
+  const isProduct = renderOpts?.mode === 'product' && Boolean(renderOpts.productConfig);
+  const slugSource = isProduct && renderOpts?.productConfig ? renderOpts.productConfig.productName : script.hook;
+  const slug = slugifyFilename(slugSource, 'lbp-studio');
   const ratioTag = ratio === '9:16' ? '9x16' : '16x9';
   const coverSuffix = ratio === '9:16' ? 'cover-4x5' : 'thumbnail-16x9';
 
@@ -657,7 +707,8 @@ export async function exportSinglePackageZip(
         label: p.label,
       });
     },
-    signal
+    signal,
+    renderOpts
   );
 
   onProgress?.({
@@ -666,9 +717,15 @@ export async function exportSinglePackageZip(
     label: `Membuat ${VIDEO_SPEC.ratios[ratio].coverLabel}, .SRT & Naskah VO…`,
   });
 
-  const coverPng = await exportCoverOrThumbnailPng(script, plan, ratio);
-  const srtText = generateSyncedSrt(script, plan);
-  const voText = generateCleanVoText(script);
+  const coverPng = await exportCoverOrThumbnailPng(script, plan, ratio, renderOpts);
+  const srtText =
+    isProduct && renderOpts?.productConfig
+      ? generateProductSyncedSrt(renderOpts.productConfig, plan)
+      : generateSyncedSrt(script, plan);
+  const voText =
+    isProduct && renderOpts?.productConfig
+      ? generateProductCleanVoText(renderOpts.productConfig)
+      : generateCleanVoText(script);
 
   const entries: ZipEntryInput[] = [
     { path: `${slug}-${ratioTag}.${videoRes.extension}`, data: videoRes.blob },
@@ -710,7 +767,8 @@ export async function exportBatchToZip(
   durationPreset: DurationPresetId,
   archetype: MotionArchetypeId = 'AUTO',
   onProgress?: (progress: ExportProgress) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  brandTheme?: ResolvedBrandTheme
 ): Promise<Blob> {
   if (items.length === 0) {
     throw new Error('Tidak ada naskah valid untuk dirender.');
@@ -720,10 +778,11 @@ export async function exportBatchToZip(
   const cfgDim = VIDEO_SPEC.ratios[ratio];
   const coverFolder = ratio === '9:16' ? 'covers-4x5' : 'thumbnails-16x9';
   const coverSuffix = ratio === '9:16' ? 'cover-4x5' : 'thumbnail-16x9';
+  const renderOpts: ExportRenderOptions = { mode: 'education', brandTheme };
 
   const manifestLines: string[] = [
     'LBP REELS STUDIO — PAKET BATCH PRODUKSI 1 PEKAN',
-    `Akun: ${VIDEO_SPEC.brandHandle}`,
+    `Akun: ${brandTheme?.watermark || VIDEO_SPEC.brandHandle}`,
     `Rasio: ${cfgDim.label} (${cfgDim.width}×${cfgDim.height}, 30 fps)`,
     `Preset Durasi: ${durationPreset} | Archetype: ${archetype}`,
     `Jumlah Video: ${items.length}`,
@@ -753,7 +812,8 @@ export async function exportBatchToZip(
           label: `[${i + 1}/${items.length}] ${plan.totalDurationSec.toFixed(1)}d · ${p.label}`,
         });
       },
-      signal
+      signal,
+      renderOpts
     );
 
     entries.push({ path: `videos/${item.slug}.${mp4Res.extension}`, data: mp4Res.blob });
@@ -769,7 +829,7 @@ export async function exportBatchToZip(
       label: `[${i + 1}/${items.length}] Membuat Cover, .SRT & Naskah VO…`,
     });
 
-    const coverPng = await exportCoverOrThumbnailPng(styledScript, plan, ratio);
+    const coverPng = await exportCoverOrThumbnailPng(styledScript, plan, ratio, renderOpts);
     const srtText = generateSyncedSrt(styledScript, plan);
     const voText = generateCleanVoText(styledScript);
 

@@ -20,7 +20,7 @@ export default defineConfig(({command}) => {
               attrs: {
                 'http-equiv': 'Content-Security-Policy',
                 content:
-                  "default-src 'self'; script-src 'self' 'unsafe-inline' blob: https://gc.zgo.at; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data: https://*.goatcounter.com https://gc.zgo.at https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self';",
+                  "default-src 'self'; script-src 'self' 'unsafe-inline' blob: https://gc.zgo.at; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.goatcounter.com; media-src 'self' blob: data:; connect-src 'self' blob: data: https://*.goatcounter.com https://gc.zgo.at https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self';",
               },
               injectTo: 'head-prepend',
             },

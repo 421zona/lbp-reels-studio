@@ -22,6 +22,8 @@ import {
   ARCHETYPE_OPTIONS,
   AspectRatioId,
   BlockKind,
+  BRAND_KIT_PRESETS,
+  BrandKitConfig,
   checkHookJargon,
   DURATION_PRESETS,
   DurationPresetId,
@@ -47,11 +49,13 @@ interface AdvancedDrawerProps {
   ratio: AspectRatioId;
   durationPreset: DurationPresetId;
   archetype: MotionArchetypeId;
+  brandKit: BrandKitConfig;
   isExporting: boolean;
   onClose: () => void;
   onChangeRatio: (ratio: AspectRatioId) => void;
   onChangeDuration: (preset: DurationPresetId) => void;
   onChangeArchetype: (arch: MotionArchetypeId) => void;
+  onChangeBrandKit: (next: BrandKitConfig) => void;
   onUpdateScript: (nextRawText: string) => void;
   onJumpToTime: (sec: number) => void;
 }
@@ -65,11 +69,13 @@ export function AdvancedDrawer({
   ratio,
   durationPreset,
   archetype,
+  brandKit,
   isExporting,
   onClose,
   onChangeRatio,
   onChangeDuration,
   onChangeArchetype,
+  onChangeBrandKit,
   onUpdateScript,
   onJumpToTime,
 }: AdvancedDrawerProps) {
@@ -472,6 +478,116 @@ export function AdvancedDrawer({
           {/* TAB 3: DESAIN & QC */}
           {tab === 'design' && (
             <div className="space-y-6">
+              {/* Multi-Preset Brand Kit Selector (Persisted to localStorage) */}
+              <section className="space-y-2.5">
+                <div>
+                  <h3 className="text-sm font-bold text-[#0a0f1e]">{t.brandKitTitle}</h3>
+                  <p className="text-xs text-[#6d6a62]">{t.brandKitDesc}</p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {BRAND_KIT_PRESETS.map((preset) => {
+                    const selected = brandKit.presetId === preset.id;
+                    const swatches =
+                      preset.id === 'custom'
+                        ? [brandKit.customPrimary, brandKit.customAccent, '#f7f6f1']
+                        : preset.swatches;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => onChangeBrandKit({ ...brandKit, presetId: preset.id })}
+                        className={`rounded-xl border px-3.5 py-3 text-left transition-colors ${
+                          selected
+                            ? 'border-[#c9a84c] bg-[#0a0f1e] text-white'
+                            : 'border-[#ddd8cd] bg-white text-[#0a0f1e] hover:bg-[#f4f1ea]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold">
+                            {lang === 'id' ? preset.nameId : preset.nameEn}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {swatches.map((hex, si) => (
+                              <span
+                                key={`${preset.id}-${si}`}
+                                className="h-3.5 w-3.5 rounded-full border border-black/15"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                        <p
+                          className={`mt-1 text-[11px] leading-snug ${
+                            selected ? 'text-white/75' : 'text-[#6d6a62]'
+                          }`}
+                        >
+                          {lang === 'id' ? preset.descId : preset.descEn}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {brandKit.presetId === 'custom' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl border border-[#c9a84c]/50 bg-white p-3">
+                    <label className="space-y-1">
+                      <span className="block text-[11px] font-semibold text-[#0a0f1e]">
+                        {t.brandCustomPrimary}
+                      </span>
+                      <div className="flex items-center gap-2 rounded-lg border border-[#ddd8cd] bg-[#faf9f5] px-2 py-1">
+                        <input
+                          type="color"
+                          value={brandKit.customPrimary}
+                          onChange={(e) =>
+                            onChangeBrandKit({ ...brandKit, customPrimary: e.target.value })
+                          }
+                          className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent"
+                        />
+                        <span className="font-mono text-[11px] uppercase text-[#0a0f1e]">
+                          {brandKit.customPrimary}
+                        </span>
+                      </div>
+                    </label>
+
+                    <label className="space-y-1">
+                      <span className="block text-[11px] font-semibold text-[#0a0f1e]">
+                        {t.brandCustomAccent}
+                      </span>
+                      <div className="flex items-center gap-2 rounded-lg border border-[#ddd8cd] bg-[#faf9f5] px-2 py-1">
+                        <input
+                          type="color"
+                          value={brandKit.customAccent}
+                          onChange={(e) =>
+                            onChangeBrandKit({ ...brandKit, customAccent: e.target.value })
+                          }
+                          className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent"
+                        />
+                        <span className="font-mono text-[11px] uppercase text-[#0a0f1e]">
+                          {brandKit.customAccent}
+                        </span>
+                      </div>
+                    </label>
+
+                    <label className="space-y-1">
+                      <span className="block text-[11px] font-semibold text-[#0a0f1e]">
+                        {t.brandCustomWatermark}
+                      </span>
+                      <input
+                        type="text"
+                        value={brandKit.customWatermark}
+                        maxLength={32}
+                        placeholder="@akun_anda"
+                        onChange={(e) =>
+                          onChangeBrandKit({ ...brandKit, customWatermark: e.target.value })
+                        }
+                        className="w-full rounded-lg border border-[#ddd8cd] bg-[#faf9f5] px-2.5 py-1.5 font-mono text-xs text-[#0a0f1e] focus:border-[#0a0f1e] focus:bg-white focus:outline-none"
+                      />
+                    </label>
+                  </div>
+                )}
+              </section>
+
               {/* Archetype A/B/C/D Selector */}
               <section className="space-y-2.5">
                 <div>

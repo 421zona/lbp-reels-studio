@@ -13,12 +13,14 @@ import { isIOSSafariDevice, trackStudioEvent } from './analytics/privacyAnalytic
 import { AdvancedDrawer } from './components/AdvancedDrawer';
 import { BatchDrawer } from './components/BatchDrawer';
 import { CoverPreviewModal } from './components/CoverPreviewModal';
+import { ProductModePanel } from './components/ProductModePanel';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { ReelsPreviewStage } from './components/ReelsPreviewStage';
 import {
   exportBatchToZip,
   exportCoverOrThumbnailPng,
   ExportProgress,
+  ExportRenderOptions,
   exportSinglePackageZip,
   exportVideoToMp4,
   triggerBrowserDownload,
@@ -27,17 +29,27 @@ import { getInitialLang, persistLang, StudioLang, TRANSLATIONS } from './i18n/tr
 import {
   AspectRatioId,
   BatchScriptItem,
+  BrandKitConfig,
+  buildProductTimelinePlan,
   buildTimelinePlan,
   checkHookJargon,
+  DEFAULT_PRODUCT_CONFIG,
   DEFAULT_V2_SCRIPT_TEXT,
   DurationPresetId,
   formatTimecode,
   generateCleanVoText,
+  generateProductCleanVoText,
+  loadBrandKitFromStorage,
   MotionArchetypeId,
   parseSingleScriptText,
   parseUploadedScriptFile,
+  persistBrandKitToStorage,
+  ProductAffiliateConfig,
+  ProductPhotoAsset,
+  resolveBrandTheme,
   SAMPLE_WEEKLY_TXT_V2,
   slugifyFilename,
+  StudioMode,
   StudioScript,
   VIDEO_SPEC,
 } from './types/studio';
@@ -57,9 +69,13 @@ export default function App() {
   const [lang, setLang] = useState<StudioLang>(() => getInitialLang());
   const t = TRANSLATIONS[lang];
 
+  const [studioMode, setStudioMode] = useState<StudioMode>('education');
   const [ratio, setRatio] = useState<AspectRatioId>('9:16');
   const [durationPreset, setDurationPreset] = useState<DurationPresetId>('auto');
   const [archetype, setArchetype] = useState<MotionArchetypeId>('AUTO');
+  const [brandKit, setBrandKit] = useState<BrandKitConfig>(() => loadBrandKitFromStorage());
+  const [productConfig, setProductConfig] = useState<ProductAffiliateConfig>(DEFAULT_PRODUCT_CONFIG);
+  const [productImages, setProductImages] = useState<Record<string, HTMLImageElement>>({});
 
   const [appliedSingleText, setAppliedSingleText] = useState<string>(DEFAULT_V2_SCRIPT_TEXT);
   const [draftPasteText, setDraftPasteText] = useState<string>(DEFAULT_V2_SCRIPT_TEXT);
@@ -79,6 +95,7 @@ export default function App() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const productPhotoUrlsRef = useRef<string[]>([]);
 
   useEffect(() => {
     persistLang(lang);
@@ -88,10 +105,29 @@ export default function App() {
   }, [lang]);
 
   useEffect(() => {
+    persistBrandKitToStorage(brandKit);
+  }, [brandKit]);
+
+  useEffect(() => {
     return () => {
       if (coverModal?.url) URL.revokeObjectURL(coverModal.url);
     };
   }, [coverModal]);
+
+  useEffect(() => {
+    return () => {
+      for (const u of productPhotoUrlsRef.current) {
+        try {
+          URL.revokeObjectURL(u);
+        } catch {
+          // ignore
+        }
+      }
+      productPhotoUrlsRef.current = [];
+    };
+  }, []);
+
+  const brandTheme = useMemo(() => resolveBrandTheme(brandKit), [brandKit]);
 
   const parsedSingleScript = useMemo(
     () => ({ ...parseSingleScriptText(appliedSingleText), archetype }),
@@ -103,15 +139,89 @@ export default function App() {
     : parsedSingleScript;
 
   const activePlan = useMemo(
-    () => buildTimelinePlan(activeScript, durationPreset),
-    [activeScript, durationPreset]
+    () =>
+      studioMode === 'product'
+        ? buildProductTimelinePlan(productConfig)
+        : buildTimelinePlan(activeScript, durationPreset),
+    [studioMode, productConfig, activeScript, durationPreset]
   );
 
   const hookJargon = useMemo(() => checkHookJargon(activeScript.hook), [activeScript.hook]);
 
-  const previewLabel = batchPreviewItem
-    ? `Batch #${String(batchPreviewItem.index).padStart(2, '0')} · ${formatTimecode(activePlan.totalDurationSec)}`
-    : `${activeScript.tagPill} · ${formatTimecode(activePlan.totalDurationSec)}`;
+  const previewLabel =
+    studioMode === 'product'
+      ? `${
+          productConfig.style === 'cinemagraph'
+            ? t.productStyleCinemagraph
+            : t.productStyleMulti
+        } · ${formatTimecode(activePlan.totalDurationSec)}`
+      : batchPreviewItem
+      ? `Batch #${String(batchPreviewItem.index).padStart(2, '0')} · ${formatTimecode(activePlan.totalDurationSec)}`
+      : `${activeScript.tagPill} · ${formatTimecode(activePlan.totalDurationSec)}`;
+
+  const handleAddProductPhotos = (fileList: FileList | File[]) => {
+    const incoming = Array.from(fileList).filter((f) =>
+      /\.(jpe?g|png|webp)$/i.test(f.name) || /^image\/(jpeg|png|webp)$/i.test(f.type)
+    );
+    if (incoming.length === 0) return;
+
+    const remainingSlots = Math.max(0, 4 - productConfig.photos.length);
+    const accepted = incoming.slice(0, remainingSlots);
+    if (accepted.length === 0) return;
+
+    const addedAssets: ProductPhotoAsset[] = accepted.map((file, idx) => {
+      const id = `photo-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+      const url = URL.createObjectURL(file);
+      productPhotoUrlsRef.current.push(url);
+
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        setProductImages((prev) => ({ ...prev, [id]: img }));
+      };
+      img.src = url;
+
+      return { id, name: file.name, url };
+    });
+
+    setProductConfig((prev) => ({
+      ...prev,
+      photos: [...prev.photos, ...addedAssets].slice(0, 4),
+    }));
+  };
+
+  const handleRemoveProductPhoto = (photoId: string) => {
+    setProductConfig((prev) => {
+      const target = prev.photos.find((p) => p.id === photoId);
+      if (target) {
+        try {
+          URL.revokeObjectURL(target.url);
+        } catch {
+          // ignore
+        }
+        productPhotoUrlsRef.current = productPhotoUrlsRef.current.filter((u) => u !== target.url);
+      }
+      return {
+        ...prev,
+        photos: prev.photos.filter((p) => p.id !== photoId),
+      };
+    });
+    setProductImages((prev) => {
+      const next = { ...prev };
+      delete next[photoId];
+      return next;
+    });
+  };
+
+  const activeRenderOpts: ExportRenderOptions = useMemo(
+    () => ({
+      mode: studioMode,
+      productConfig,
+      productImages,
+      brandTheme,
+    }),
+    [studioMode, productConfig, productImages, brandTheme]
+  );
 
   const handleApplyQuickPaste = () => {
     setAppliedSingleText(draftPasteText);
@@ -149,7 +259,10 @@ export default function App() {
   };
 
   const handleCopyVoScript = async () => {
-    const pureVo = generateCleanVoText(activeScript);
+    const pureVo =
+      studioMode === 'product'
+        ? generateProductCleanVoText(productConfig)
+        : generateCleanVoText(activeScript);
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(pureVo);
@@ -201,9 +314,13 @@ export default function App() {
         activePlan,
         ratio,
         (p) => setExportProgress(p),
-        controller.signal
+        controller.signal,
+        activeRenderOpts
       );
-      const slug = slugifyFilename(activeScript.hook, 'lbp-studio');
+      const slug = slugifyFilename(
+        studioMode === 'product' ? productConfig.productName : activeScript.hook,
+        'lbp-studio'
+      );
       const ratioTag = ratio === '9:16' ? '9x16' : '16x9';
       const durTag = `${Math.round(activePlan.totalDurationSec)}s`;
       const filename = `lbp-${ratioTag}-${durTag}-${slug}.${res.extension}`;
@@ -232,13 +349,19 @@ export default function App() {
     if (isExporting) return;
     setNotice(null);
     try {
-      const pngBlob = await exportCoverOrThumbnailPng(activeScript, activePlan, ratio);
-      const slug = slugifyFilename(activeScript.hook, 'lbp-studio');
+      const pngBlob = await exportCoverOrThumbnailPng(
+        activeScript,
+        activePlan,
+        ratio,
+        activeRenderOpts
+      );
+      const slug = slugifyFilename(
+        studioMode === 'product' ? productConfig.productName : activeScript.hook,
+        'lbp-studio'
+      );
       const filename =
         ratio === '9:16' ? `lbp-cover-4x5-${slug}.png` : `lbp-thumbnail-16x9-${slug}.png`;
 
-      // On iOS/iPadOS Safari open long-press Save-to-Photos preview modal automatically;
-      // on desktop download immediately while keeping modal clean for Safari users
       if (isIOSSafariDevice()) {
         if (coverModal?.url) URL.revokeObjectURL(coverModal.url);
         const url = URL.createObjectURL(pngBlob);
@@ -275,7 +398,8 @@ export default function App() {
         activePlan,
         ratio,
         (p) => setExportProgress(p),
-        controller.signal
+        controller.signal,
+        activeRenderOpts
       );
       triggerBrowserDownload(blob, filename);
       setNotice({ type: 'success', message: `${t.zipSuccessNotice} (${filename})` });
@@ -312,7 +436,8 @@ export default function App() {
         durationPreset,
         archetype,
         (p) => setExportProgress(p),
-        controller.signal
+        controller.signal,
+        brandTheme
       );
       const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
       const ratioTag = ratio === '9:16' ? '9x16' : '16x9';
@@ -341,7 +466,11 @@ export default function App() {
           } flex flex-col min-h-0 rounded-2xl border border-[#e3dfd5] bg-[#faf9f5] p-4`}
         >
           <ReelsPreviewStage
+            studioMode={studioMode}
             script={activeScript}
+            productConfig={productConfig}
+            productImages={productImages}
+            brandTheme={brandTheme}
             plan={activePlan}
             ratio={ratio}
             seekRequestSec={seekRequestSec}
@@ -398,6 +527,42 @@ export default function App() {
             </div>
           </header>
 
+          {/* 1b. Compact Mode Switch: [ Edukasi / Teks ] | [ Produk / Affiliate ] */}
+          <div
+            role="tablist"
+            aria-label="Studio Mode"
+            className="grid grid-cols-2 gap-1 rounded-xl border border-[#ddd8cd] bg-[#ebe7dd] p-1 shrink-0"
+          >
+            {(
+              [
+                { id: 'education', label: t.modeEducation },
+                { id: 'product', label: t.modeProduct },
+              ] as Array<{ id: StudioMode; label: string }>
+            ).map((m) => {
+              const active = studioMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  disabled={isExporting}
+                  onClick={() => {
+                    setStudioMode(m.id);
+                    setSeekRequestSec(m.id === 'product' ? 1.8 : 0.8);
+                  }}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-[#0a0f1e] text-[#c9a84c] shadow-xs'
+                      : 'text-[#545b6b] hover:text-[#0a0f1e]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+
           {/* Compact Inline Notice (only shown when active) */}
           {notice && (
             <div
@@ -427,96 +592,108 @@ export default function App() {
             </div>
           )}
 
-          {/* 2. Upload Dropzone + Quick Paste Box with Apply Button */}
-          <div className="flex flex-1 flex-col gap-3 min-h-0">
-            {/* Compact File Dropzone */}
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                if (!isExporting) setIsDraggingFile(true);
-              }}
-              onDragLeave={() => setIsDraggingFile(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setIsDraggingFile(false);
-                if (isExporting) return;
-                void handleUploadFile(e.dataTransfer.files?.[0]);
-              }}
-              className={`flex items-center justify-between gap-3 rounded-xl border border-dashed px-3.5 py-2.5 transition-colors shrink-0 ${
-                isDraggingFile
-                  ? 'border-[#c9a84c] bg-[#c9a84c]/10'
-                  : 'border-[#cfc8ba] bg-white hover:border-[#0a0f1e]/50'
-              }`}
-            >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".txt,.md,.json,.csv,text/plain,text/markdown,application/json,text/csv"
-                className="hidden"
-                disabled={isExporting}
-                onChange={(e) => {
-                  void handleUploadFile(e.target.files?.[0]);
-                  e.target.value = '';
+          {/* 2. Mode Workspace: Education (Upload + Quick Paste) OR Product / Affiliate */}
+          {studioMode === 'education' ? (
+            <div className="flex flex-1 flex-col gap-3 min-h-0">
+              {/* Compact File Dropzone */}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!isExporting) setIsDraggingFile(true);
                 }}
-              />
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-[#0a0f1e] truncate">{t.uploadTitle}</p>
-                <p className="text-[11px] text-[#6d6a62] truncate">{t.uploadHint}</p>
-              </div>
-              <button
-                type="button"
-                disabled={isExporting}
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a0f1e] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#192340] disabled:opacity-50 whitespace-nowrap shrink-0"
+                onDragLeave={() => setIsDraggingFile(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDraggingFile(false);
+                  if (isExporting) return;
+                  void handleUploadFile(e.dataTransfer.files?.[0]);
+                }}
+                className={`flex items-center justify-between gap-3 rounded-xl border border-dashed px-3.5 py-2.5 transition-colors shrink-0 ${
+                  isDraggingFile
+                    ? 'border-[#c9a84c] bg-[#c9a84c]/10'
+                    : 'border-[#cfc8ba] bg-white hover:border-[#0a0f1e]/50'
+                }`}
               >
-                <Upload className="h-3.5 w-3.5 text-[#c9a84c]" />
-                {t.chooseFile}
-              </button>
-            </div>
-
-            {/* Quick Paste Textarea + Terapkan */}
-            <div className="flex flex-1 flex-col gap-2 min-h-0">
-              <div className="flex items-center justify-between gap-2 shrink-0">
-                <label
-                  htmlFor="daily-quick-paste"
-                  className="text-xs font-bold text-[#0a0f1e]"
-                >
-                  {t.quickPasteTitle}
-                </label>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".txt,.md,.json,.csv,text/plain,text/markdown,application/json,text/csv"
+                  className="hidden"
+                  disabled={isExporting}
+                  onChange={(e) => {
+                    void handleUploadFile(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#0a0f1e] truncate">{t.uploadTitle}</p>
+                  <p className="text-[11px] text-[#6d6a62] truncate">{t.uploadHint}</p>
+                </div>
                 <button
                   type="button"
-                  onClick={handleApplyQuickPaste}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a0f1e] px-3.5 py-1.5 text-xs font-semibold text-[#c9a84c] hover:bg-[#192340] transition-colors whitespace-nowrap"
+                  disabled={isExporting}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a0f1e] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#192340] disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
-                  <Check className="h-3.5 w-3.5" />
-                  {t.applyQuickPaste}
+                  <Upload className="h-3.5 w-3.5 text-[#c9a84c]" />
+                  {t.chooseFile}
                 </button>
               </div>
 
-              <textarea
-                id="daily-quick-paste"
-                value={draftPasteText}
-                onChange={(e) => setDraftPasteText(e.target.value)}
-                placeholder={t.quickPastePlaceholder}
-                className="min-h-[140px] flex-1 w-full resize-none rounded-xl border border-[#ddd8cd] bg-white px-3.5 py-3 font-mono text-xs leading-relaxed text-[#0a0f1e] placeholder:text-[#9c9689] focus:border-[#0a0f1e] focus:outline-none"
-              />
-            </div>
-          </div>
+              {/* Quick Paste Textarea + Terapkan */}
+              <div className="flex flex-1 flex-col gap-2 min-h-0">
+                <div className="flex items-center justify-between gap-2 shrink-0">
+                  <label
+                    htmlFor="daily-quick-paste"
+                    className="text-xs font-bold text-[#0a0f1e]"
+                  >
+                    {t.quickPasteTitle}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleApplyQuickPaste}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a0f1e] px-3.5 py-1.5 text-xs font-semibold text-[#c9a84c] hover:bg-[#192340] transition-colors whitespace-nowrap"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    {t.applyQuickPaste}
+                  </button>
+                </div>
 
-          {/* 3. Compact "Naskah Aktif" Card + 1-Click "Salin Naskah VO" & "Unduh Contoh .TXT" */}
-          <div className="rounded-xl border border-[#e3dfd5] bg-white p-3.5 space-y-2.5 shrink-0">
+                <textarea
+                  id="daily-quick-paste"
+                  value={draftPasteText}
+                  onChange={(e) => setDraftPasteText(e.target.value)}
+                  placeholder={t.quickPastePlaceholder}
+                  className="min-h-[120px] flex-1 w-full resize-none rounded-xl border border-[#ddd8cd] bg-white px-3.5 py-3 font-mono text-xs leading-relaxed text-[#0a0f1e] placeholder:text-[#9c9689] focus:border-[#0a0f1e] focus:outline-none"
+                />
+              </div>
+            </div>
+          ) : (
+            <ProductModePanel
+              config={productConfig}
+              isExporting={isExporting}
+              t={t}
+              onChangeConfig={setProductConfig}
+              onAddPhotos={handleAddProductPhotos}
+              onRemovePhoto={handleRemoveProductPhoto}
+            />
+          )}
+
+          {/* 3. Compact Active Summary Card + 1-Click "Salin Naskah VO" & "Unduh Contoh .TXT" */}
+          <div className="rounded-xl border border-[#e3dfd5] bg-white p-3 space-y-2 shrink-0">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-xs font-bold text-[#0a0f1e] whitespace-nowrap">
-                  {t.activeScriptTitle}
+                  {studioMode === 'product' ? t.modeProduct : t.activeScriptTitle}
                 </span>
                 <span className="font-mono text-[11px] tabular-nums text-[#6d6a62] truncate">
-                  {activeScript.blocks.length} {t.blocksLabel} · {formatTimecode(activePlan.totalDurationSec)} ·{' '}
-                  {VIDEO_SPEC.ratios[ratio].shortLabel}
+                  {studioMode === 'product'
+                    ? `${productConfig.photos.length} foto · ${formatTimecode(activePlan.totalDurationSec)} · ${brandTheme.watermark}`
+                    : `${activeScript.blocks.length} ${t.blocksLabel} · ${formatTimecode(activePlan.totalDurationSec)} · ${VIDEO_SPEC.ratios[ratio].shortLabel}`}
                 </span>
               </div>
 
-              {hookJargon.length > 0 ? (
+              {studioMode === 'education' && hookJargon.length > 0 ? (
                 <button
                   type="button"
                   onClick={() => setAdvancedOpen(true)}
@@ -533,8 +710,10 @@ export default function App() {
               )}
             </div>
 
-            <p className="line-clamp-2 text-xs font-medium text-[#0a0f1e] leading-snug">
-              {activeScript.hook}
+            <p className="line-clamp-1 text-xs font-medium text-[#0a0f1e] leading-snug">
+              {studioMode === 'product'
+                ? `${productConfig.productName} — ${productConfig.pricePromo}`
+                : activeScript.hook}
             </p>
 
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -551,14 +730,16 @@ export default function App() {
                 {voCopied ? t.copiedVoScript : t.copyVoScript}
               </button>
 
-              <button
-                type="button"
-                onClick={handleDownloadSampleTxt}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#ddd8cd] bg-white px-3 py-1.5 text-xs font-medium text-[#545b6b] hover:bg-[#f4f1ea] hover:text-[#0a0f1e] transition-colors whitespace-nowrap"
-              >
-                <Download className="h-3.5 w-3.5" />
-                {t.downloadSampleTxt}
-              </button>
+              {studioMode === 'education' && (
+                <button
+                  type="button"
+                  onClick={handleDownloadSampleTxt}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#ddd8cd] bg-white px-3 py-1.5 text-xs font-medium text-[#545b6b] hover:bg-[#f4f1ea] hover:text-[#0a0f1e] transition-colors whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {t.downloadSampleTxt}
+                </button>
+              )}
             </div>
           </div>
 
@@ -585,7 +766,7 @@ export default function App() {
         </section>
       </div>
 
-      {/* Hidden Slide-Over Sheet: "Atur Lanjutan" (3 Tabs) */}
+      {/* Hidden Slide-Over Sheet: "Atur Lanjutan" (3 Tabs + Multi-Preset Brand Kit) */}
       <AdvancedDrawer
         open={advancedOpen}
         lang={lang}
@@ -595,11 +776,13 @@ export default function App() {
         ratio={ratio}
         durationPreset={durationPreset}
         archetype={archetype}
+        brandKit={brandKit}
         isExporting={isExporting}
         onClose={() => setAdvancedOpen(false)}
         onChangeRatio={setRatio}
         onChangeDuration={setDurationPreset}
         onChangeArchetype={setArchetype}
+        onChangeBrandKit={setBrandKit}
         onUpdateScript={handleSyncScriptFromDrawer}
         onJumpToTime={(sec) => setSeekRequestSec(sec + Math.random() * 0.0001)}
       />

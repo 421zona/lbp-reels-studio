@@ -1,6 +1,8 @@
 import {
   AspectRatioId,
   BRAND_COLORS,
+  ResolvedBrandTheme,
+  resolveBrandTheme,
   resolveMotionAndFoley,
   ScriptBlock,
   StudioScript,
@@ -9,6 +11,22 @@ import {
   VIDEO_SPEC,
 } from '../types/studio';
 import { renderLbpMotionComponent } from './motionComponents';
+
+let activeTheme: ResolvedBrandTheme = resolveBrandTheme();
+
+function rgbaFromHex(hex: string, alpha: number): string {
+  const clean = (hex || '#c9a84c').replace('#', '').trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean.padEnd(6, '0').slice(0, 6);
+  const n = parseInt(full, 16);
+  if (!Number.isFinite(n)) return `rgba(201, 168, 76, ${alpha.toFixed(3)})`;
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha.toFixed(3)})`;
+}
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -127,10 +145,10 @@ function drawKineticLines(
     stabiloHeight?: number;
   }
 ): number {
-  const textColor = options?.textColor ?? BRAND_COLORS.ink;
+  const textColor = options?.textColor ?? activeTheme.ink;
   const stabiloIdx = options?.stabiloLineIndex ?? -1;
   const stabiloStart = options?.stabiloStartSec ?? 0.22;
-  const stabiloColor = options?.stabiloColor ?? 'rgba(201, 168, 76, 0.36)';
+  const stabiloColor = options?.stabiloColor ?? rgbaFromHex(activeTheme.accent, 0.34);
   const stabiloHeight = options?.stabiloHeight ?? Math.round(lineHeight * 0.72);
 
   let y = startY;
@@ -141,9 +159,11 @@ function drawKineticLines(
     const alpha = clamp(lineT * 1.4, 0, 1);
 
     ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
     ctx.globalAlpha = alpha;
 
-    // Animated gold stabilo highlighter sweep behind target line
+    // Animated accent stabilo highlighter sweep behind target line
     if (idx === stabiloIdx) {
       const sweep = easeOutQuart((localT - stabiloStart) / 0.42);
       if (sweep > 0.01) {
@@ -299,36 +319,37 @@ function drawBrandWatermark(
 ): void {
   ctx.save();
   const cfg = VIDEO_SPEC.ratios[ratio];
+  const handle = activeTheme.watermark || VIDEO_SPEC.brandHandle;
 
   if (ratio === '9:16') {
     const x = cfg.safeX;
     const y = cfg.footerY;
-    ctx.fillStyle = BRAND_COLORS.gold;
+    ctx.fillStyle = activeTheme.accent;
     ctx.fillRect(x, y - 22, 10, 26);
     ctx.fillStyle = darkBg ? 'rgba(255,255,255,0.28)' : 'rgba(10,15,30,0.22)';
     ctx.fillRect(x + 14, y - 12, 10, 16);
 
     ctx.font = '600 28px "Plus Jakarta Sans", sans-serif';
-    ctx.fillStyle = darkBg ? 'rgba(255,255,255,0.82)' : 'rgba(10,15,30,0.7)';
+    ctx.fillStyle = darkBg ? 'rgba(255,255,255,0.84)' : rgbaFromHex(activeTheme.ink, 0.72);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillText(VIDEO_SPEC.brandHandle, x + 38, y);
+    ctx.fillText(handle, x + 38, y);
   } else {
     // 16:9 YouTube Safe Top-Right Corner (avoids YouTube duration pill & subscribe watermark in bottom-right)
     const rightX = cfg.safeMaxX;
     const y = cfg.footerY;
     ctx.font = '600 26px "Plus Jakarta Sans", sans-serif';
-    const textW = ctx.measureText(VIDEO_SPEC.brandHandle).width;
+    const textW = ctx.measureText(handle).width;
 
-    ctx.fillStyle = BRAND_COLORS.gold;
+    ctx.fillStyle = activeTheme.accent;
     ctx.fillRect(rightX - textW - 34, y - 20, 9, 24);
     ctx.fillStyle = darkBg ? 'rgba(255,255,255,0.28)' : 'rgba(10,15,30,0.22)';
     ctx.fillRect(rightX - textW - 21, y - 11, 9, 15);
 
-    ctx.fillStyle = darkBg ? 'rgba(255,255,255,0.84)' : 'rgba(10,15,30,0.72)';
+    ctx.fillStyle = darkBg ? 'rgba(255,255,255,0.86)' : rgbaFromHex(activeTheme.ink, 0.74);
     ctx.textAlign = 'right';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillText(VIDEO_SPEC.brandHandle, rightX, y);
+    ctx.fillText(handle, rightX, y);
   }
   ctx.restore();
 }
@@ -341,19 +362,24 @@ function drawTagPill(
   maxWidth: number,
   darkBg: boolean
 ): void {
-  const text = (label || 'POLA PROMPTING').trim().toUpperCase();
+  const cleaned = (label || '').trim();
+  const text = (
+    !cleaned || /^pola\s+prompting(?:\s+v2)?$/i.test(cleaned)
+      ? 'STUDI KASUS · LBP'
+      : cleaned
+  ).toUpperCase();
   ctx.save();
   ctx.font = '700 22px "JetBrains Mono", monospace';
   const textW = ctx.measureText(text).width;
   const pillW = Math.min(maxWidth, textW + 56);
   const pillH = 48;
 
-  // Solid matte gold #c9a84c pill on Deep Navy Hook/Outro; clean editorial pill on Warm Paper Body
+  // Solid accent pill on dark Hook/Outro; clean editorial pill on Body paper
   roundedRectPath(ctx, x, y, pillW, pillH, pillH / 2);
-  ctx.fillStyle = darkBg ? BRAND_COLORS.gold : BRAND_COLORS.inactiveCard;
+  ctx.fillStyle = darkBg ? activeTheme.accent : activeTheme.inactiveCard;
   ctx.fill();
 
-  ctx.fillStyle = darkBg ? BRAND_COLORS.navy : BRAND_COLORS.ink;
+  ctx.fillStyle = darkBg ? activeTheme.accentTextOnAccent : activeTheme.ink;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, x + 28, y + pillH / 2 + 1, pillW - 44);
@@ -467,19 +493,23 @@ function renderHookScene(
   script: StudioScript,
   ratio: AspectRatioId,
   localT: number,
-  segDur: number
+  segDur: number,
+  isStaticCover = false
 ): void {
   const cfg = VIDEO_SPEC.ratios[ratio];
   const W = cfg.width;
   const H = cfg.height;
   const isWide = ratio === '16:9';
+  const progFrac = isStaticCover ? 1 : clamp(localT / Math.max(0.1, segDur), 0, 1);
 
-  // Strictly flat solid deep navy background
-  ctx.fillStyle = BRAND_COLORS.navy;
+  // Strictly flat solid dark brand background (no grid, no gradient)
+  ctx.fillStyle = activeTheme.darkBg;
   ctx.fillRect(0, 0, W, H);
 
   ctx.save();
-  applyMicroCamera(ctx, W, H, localT / Math.max(0.1, segDur), 1);
+  if (!isStaticCover) {
+    applyMicroCamera(ctx, W, H, localT / Math.max(0.1, segDur), 1);
+  }
 
   if (!isWide) {
     // 9:16 Vertical Safe Zone (x=110..900, y=200..1240, VO zone 1280..1650 100% clean)
@@ -488,65 +518,60 @@ function renderHookScene(
 
     drawTagPill(ctx, script.tagPill, sx, 200, sw, true);
 
-    const barW = 148 * springEase(clamp(localT / 0.48, 0, 1));
-    ctx.fillStyle = BRAND_COLORS.gold;
+    const barW = 148 * (isStaticCover ? 1 : springEase(clamp(localT / 0.48, 0, 1)));
+    ctx.fillStyle = activeTheme.accent;
     ctx.fillRect(sx, 276, Math.max(24, barW), 7);
 
-    // Bold 84px left-aligned white Hook headline (scales smoothly only for very long hooks)
+    // Bold 84px left-aligned Hook headline
     const fontSize = script.hook.length > 88 ? 64 : script.hook.length > 62 ? 74 : 84;
     const lineHeight = Math.round(fontSize * 1.12);
     ctx.font = `700 ${fontSize}px "Space Grotesk", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     const hookLines = wrapText(ctx, script.hook, sw, 5);
-    const afterHookY = drawKineticLines(ctx, hookLines, sx, 314, lineHeight, localT, {
-      textColor: BRAND_COLORS.white,
+    const afterHookY = drawKineticLines(ctx, hookLines, sx, 314, lineHeight, isStaticCover ? 2.0 : localT, {
+      textColor: activeTheme.textOnDark,
       stabiloLineIndex: hookLines.length > 1 ? hookLines.length - 1 : 0,
       stabiloStartSec: 0.32,
-      stabiloColor: 'rgba(201, 168, 76, 0.28)',
+      stabiloColor: rgbaFromHex(activeTheme.accent, 0.28),
       stabiloHeight: Math.round(fontSize * 0.82),
     });
 
     const cardY = Math.min(Math.max(afterHookY + 42, 820), 945);
     const cardH = Math.max(240, Math.min(290, 1240 - cardY));
-    const cardSp = springEase(clamp((localT - 0.16) / 0.48, 0, 1));
+    const cardSp = isStaticCover ? 1 : springEase(clamp((localT - 0.16) / 0.48, 0, 1));
 
     ctx.save();
     ctx.translate(0, (1 - cardSp) * 26);
-    ctx.globalAlpha = clamp((localT - 0.1) * 4, 0, 1);
+    ctx.globalAlpha = isStaticCover ? 1 : clamp((localT - 0.1) * 4, 0, 1);
 
-    // Borderless Deep Navy Secondary Card (#131a2e)
+    // Borderless Dark Secondary Card
     roundedRectPath(ctx, sx, cardY, sw, cardH, 22);
-    ctx.fillStyle = BRAND_COLORS.navyCard;
+    ctx.fillStyle = activeTheme.darkCard;
     ctx.fill();
 
-    ctx.fillStyle = BRAND_COLORS.gold;
+    ctx.fillStyle = activeTheme.accent;
     ctx.fillRect(sx + 36, cardY + 32, 60, 5);
 
     ctx.font = '700 21px "JetBrains Mono", monospace';
-    ctx.fillStyle = BRAND_COLORS.gold;
-    ctx.fillText(`KONSEP UTAMA · ${script.blocks.length} BLOK`, sx + 36, cardY + 54);
+    ctx.fillStyle = activeTheme.accent;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText('INTI SOLUSI', sx + 36, cardY + 54);
 
     ctx.font = '600 34px "Plus Jakarta Sans", sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,0.92)';
     const subLines = wrapText(ctx, script.konsep, sw - 72, 2);
     subLines.forEach((l, i) => ctx.fillText(l, sx + 36, cardY + 102 + i * 44));
 
-    // Hook progress bar
+    // Hook progress bar (100% full width on static Cover 4:5 export!)
     const progW = sw - 72;
     const progY = cardY + cardH - 34;
     roundedRectPath(ctx, sx + 36, progY, progW, 8, 4);
     ctx.fillStyle = 'rgba(255,255,255,0.12)';
     ctx.fill();
-    roundedRectPath(
-      ctx,
-      sx + 36,
-      progY,
-      Math.max(14, progW * clamp(localT / Math.max(0.1, segDur), 0, 1)),
-      8,
-      4
-    );
-    ctx.fillStyle = BRAND_COLORS.gold;
+    roundedRectPath(ctx, sx + 36, progY, Math.max(14, progW * progFrac), 8, 4);
+    ctx.fillStyle = activeTheme.accent;
     ctx.fill();
     ctx.restore();
   } else {
@@ -558,8 +583,8 @@ function renderHookScene(
 
     drawTagPill(ctx, script.tagPill, sx, 118, leftW, true);
 
-    const barW = 156 * springEase(clamp(localT / 0.5, 0, 1));
-    ctx.fillStyle = BRAND_COLORS.gold;
+    const barW = 156 * (isStaticCover ? 1 : springEase(clamp(localT / 0.5, 0, 1)));
+    ctx.fillStyle = activeTheme.accent;
     ctx.fillRect(sx, 200, Math.max(24, barW), 6);
 
     const fontSize = script.hook.length > 82 ? 64 : 74;
@@ -568,53 +593,48 @@ function renderHookScene(
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     const hookLines = wrapText(ctx, script.hook, leftW, 4);
-    drawKineticLines(ctx, hookLines, sx, 240, lineHeight, localT, {
-      textColor: BRAND_COLORS.white,
+    drawKineticLines(ctx, hookLines, sx, 240, lineHeight, isStaticCover ? 2.0 : localT, {
+      textColor: activeTheme.textOnDark,
       stabiloLineIndex: hookLines.length > 1 ? hookLines.length - 1 : 0,
       stabiloStartSec: 0.35,
-      stabiloColor: 'rgba(201, 168, 76, 0.28)',
+      stabiloColor: rgbaFromHex(activeTheme.accent, 0.28),
       stabiloHeight: Math.round(fontSize * 0.84),
     });
 
-    // Right Editorial Brief Card (#131a2e)
-    const cardSp = springEase(clamp((localT - 0.18) / 0.5, 0, 1));
+    // Right Editorial Brief Card
+    const cardSp = isStaticCover ? 1 : springEase(clamp((localT - 0.18) / 0.5, 0, 1));
     ctx.save();
     ctx.translate((1 - cardSp) * 32, 0);
-    ctx.globalAlpha = clamp((localT - 0.12) * 4, 0, 1);
+    ctx.globalAlpha = isStaticCover ? 1 : clamp((localT - 0.12) * 4, 0, 1);
 
     const cardY = 230;
     const cardH = 520;
     roundedRectPath(ctx, rightX, cardY, rightW, cardH, 24);
-    ctx.fillStyle = BRAND_COLORS.navyCard;
+    ctx.fillStyle = activeTheme.darkCard;
     ctx.fill();
 
-    ctx.fillStyle = BRAND_COLORS.gold;
+    ctx.fillStyle = activeTheme.accent;
     ctx.fillRect(rightX + 40, cardY + 42, 68, 5);
 
     ctx.font = '700 21px "JetBrains Mono", monospace';
-    ctx.fillStyle = BRAND_COLORS.gold;
-    ctx.fillText('RINGKASAN MATERI', rightX + 40, cardY + 68);
+    ctx.fillStyle = activeTheme.accent;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText('INTI SOLUSI', rightX + 40, cardY + 68);
 
     ctx.font = '500 32px "Plus Jakarta Sans", sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
     const kLines = wrapText(ctx, script.konsep, rightW - 80, 5);
     kLines.forEach((l, i) => ctx.fillText(l, rightX + 40, cardY + 124 + i * 48));
 
-    // Bottom progress bar
+    // Bottom progress bar (100% full width on static thumbnail)
     const progW = rightW - 80;
     const progY = cardY + cardH - 54;
     roundedRectPath(ctx, rightX + 40, progY, progW, 9, 4.5);
     ctx.fillStyle = 'rgba(255,255,255,0.12)';
     ctx.fill();
-    roundedRectPath(
-      ctx,
-      rightX + 40,
-      progY,
-      Math.max(16, progW * clamp(localT / Math.max(0.1, segDur), 0, 1)),
-      9,
-      4.5
-    );
-    ctx.fillStyle = BRAND_COLORS.gold;
+    roundedRectPath(ctx, rightX + 40, progY, Math.max(16, progW * progFrac), 9, 4.5);
+    ctx.fillStyle = activeTheme.accent;
     ctx.fill();
     ctx.restore();
   }
@@ -639,7 +659,7 @@ function renderChapterDivider(
   const H = cfg.height;
   const isWide = ratio === '16:9';
 
-  ctx.fillStyle = BRAND_COLORS.navy;
+  ctx.fillStyle = activeTheme.darkBg;
   ctx.fillRect(0, 0, W, H);
 
   ctx.save();
@@ -659,19 +679,19 @@ function renderChapterDivider(
   ctx.save();
   ctx.globalAlpha = clamp(localT * 4, 0, 1);
   ctx.font = `700 ${isWide ? 148 : 132}px "Space Grotesk", sans-serif`;
-  ctx.fillStyle = BRAND_COLORS.gold;
+  ctx.fillStyle = activeTheme.accent;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText(`BAB ${chNum}`, sx, centerY + (1 - numSp) * 28);
 
-  // Matte gold horizontal divider
+  // Accent horizontal divider
   ctx.fillRect(sx, centerY + (isWide ? 168 : 154), Math.min(sw, 420) * numSp, 6);
 
   ctx.font = `700 ${isWide ? 54 : 48}px "Space Grotesk", sans-serif`;
-  ctx.fillStyle = BRAND_COLORS.white;
+  ctx.fillStyle = activeTheme.textOnDark;
   const tLines = wrapText(ctx, title, sw, 2);
   drawKineticLines(ctx, tLines, sx, centerY + (isWide ? 200 : 186), isWide ? 66 : 60, localT - 0.08, {
-    textColor: BRAND_COLORS.white,
+    textColor: activeTheme.textOnDark,
   });
   ctx.restore();
 
@@ -703,7 +723,7 @@ function renderBodyHeader(
     drawTagPill(ctx, script.tagPill, sx, 92, sw - 150, false);
 
     ctx.font = '700 23px "JetBrains Mono", monospace';
-    ctx.fillStyle = BRAND_COLORS.mutedInk;
+    ctx.fillStyle = activeTheme.mutedInk;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     ctx.fillText(counterText, sx + sw, 116);
@@ -712,14 +732,14 @@ function renderBodyHeader(
     ctx.textBaseline = 'top';
     const kSize = script.konsep.length > 76 ? 34 : 38;
     ctx.font = `700 ${kSize}px "Space Grotesk", sans-serif`;
-    ctx.fillStyle = BRAND_COLORS.ink;
+    ctx.fillStyle = activeTheme.ink;
     const kLines = wrapText(ctx, script.konsep, sw, 2);
     kLines.forEach((l, i) => ctx.fillText(l, sx, 156 + i * Math.round(kSize * 1.15)));
 
     const ruleY = 156 + kLines.length * Math.round(kSize * 1.15) + 14;
-    ctx.fillStyle = '#ddd6c6';
+    ctx.fillStyle = activeTheme.inactiveCard;
     ctx.fillRect(sx, ruleY, sw, 5);
-    ctx.fillStyle = BRAND_COLORS.gold;
+    ctx.fillStyle = activeTheme.accent;
     ctx.fillRect(sx, ruleY, sw * clamp(timeSec / plan.totalDurationSec, 0, 1), 5);
 
     return Math.min(ruleY + 18, 286);
@@ -728,22 +748,22 @@ function renderBodyHeader(
     drawTagPill(ctx, script.tagPill, sx, 48, 420, false);
 
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillStyle = BRAND_COLORS.mutedInk;
+    ctx.fillStyle = activeTheme.mutedInk;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`BLOK ${counterText}`, sx + 440, 71);
+    ctx.fillText(`BAGIAN ${counterText}`, sx + 440, 71);
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.font = '700 34px "Space Grotesk", sans-serif';
-    ctx.fillStyle = BRAND_COLORS.ink;
+    ctx.fillStyle = activeTheme.ink;
     const kLines = wrapText(ctx, script.konsep, sw - 260, 1);
     if (kLines[0]) ctx.fillText(kLines[0], sx, 112);
 
     const ruleY = 166;
-    ctx.fillStyle = '#ddd6c6';
+    ctx.fillStyle = activeTheme.inactiveCard;
     ctx.fillRect(sx, ruleY, sw, 4);
-    ctx.fillStyle = BRAND_COLORS.gold;
+    ctx.fillStyle = activeTheme.accent;
     ctx.fillRect(sx, ruleY, sw * clamp(timeSec / plan.totalDurationSec, 0, 1), 4);
 
     return 194;
@@ -958,10 +978,10 @@ function renderPromptBlock(
   });
 
   ctx.font = '700 20px "JetBrains Mono", monospace';
-  ctx.fillStyle = 'rgba(255,255,255,0.68)';
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('lbp-prompt-terminal · siap salin', sx + 116, cardY + 36);
+  ctx.fillText('CONTOH PERINTAH SIAP SALIN', sx + 116, cardY + 36);
 
   // Tilted -2 deg paper badge
   drawTiltedPaperBadge(ctx, 'PROMPT SIAP PAKAI', sx + sw - 265, cardY - 22, localT, 'gold');
@@ -1254,22 +1274,16 @@ function renderHeningBlock(
   const cardH = isWide ? 600 : Math.min(720, 1235 - cardY);
 
   if (localT < dropSec) {
-    // Visual suspense during the 0.35s True-Silence Drop
+    // Visual suspense during the 0.35s True-Silence Drop (clean hairline only, no technical label)
     const waitFrac = clamp(localT / dropSec, 0, 1);
     roundedRectPath(ctx, sx, cardY, sw, cardH, 24);
-    ctx.fillStyle = BRAND_COLORS.inactiveCard;
+    ctx.fillStyle = activeTheme.inactiveCard;
     ctx.fill();
 
     // Minimal expanding horizontal line building tension
     const lineW = 240 * waitFrac;
-    ctx.fillStyle = BRAND_COLORS.gold;
+    ctx.fillStyle = activeTheme.accent;
     ctx.fillRect(sx + (sw - lineW) / 2, cardY + cardH / 2 - 3, lineW, 6);
-
-    ctx.font = '700 20px "JetBrains Mono", monospace';
-    ctx.fillStyle = BRAND_COLORS.mutedInk;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillText('HENING · 0.35d', sx + sw / 2, cardY + cardH / 2 + 20);
     return;
   }
 
@@ -1530,8 +1544,8 @@ function renderBodyBlockScene(
   const W = cfg.width;
   const H = cfg.height;
 
-  // Flat Warm Editorial Paper background
-  ctx.fillStyle = BRAND_COLORS.paper;
+  // Flat Editorial Paper background
+  ctx.fillStyle = activeTheme.paperBg;
   ctx.fillRect(0, 0, W, H);
 
   const localT = Math.max(0, timeSec - seg.startSec);
@@ -1558,7 +1572,8 @@ function renderBodyBlockScene(
       ratio,
       stageTop,
       localT,
-      segDur
+      segDur,
+      activeTheme
     );
   }
 
@@ -1567,7 +1582,7 @@ function renderBodyBlockScene(
 }
 
 /**
- * Attached Dark Brand Outro (#0a0f1e):
+ * Attached Dark Brand Outro:
  * CTA text & pill button "CEK CAPTION / KOMENTAR" ride directly inside the rising dark curtain (zero dead frame),
  * then flip emerald green "✓ CEK CAPTION / KOMENTAR" with expanding concentric ripple rings!
  */
@@ -1584,7 +1599,7 @@ function renderOutroScene(
   const sx = cfg.safeX;
   const sw = cfg.safeWidth;
 
-  ctx.fillStyle = BRAND_COLORS.navy;
+  ctx.fillStyle = activeTheme.darkBg;
   ctx.fillRect(0, 0, W, H);
 
   const isActivated = localT >= 0.4;
@@ -1592,7 +1607,7 @@ function renderOutroScene(
 
   if (!isWide) {
     drawTagPill(ctx, script.tagPill, sx, 210, sw, true);
-    ctx.fillStyle = BRAND_COLORS.gold;
+    ctx.fillStyle = activeTheme.accent;
     ctx.fillRect(sx, 288, 140, 7);
 
     const fontSize = script.cta.length > 80 ? 54 : 66;
@@ -1601,17 +1616,17 @@ function renderOutroScene(
     ctx.textBaseline = 'top';
     const ctaLines = wrapText(ctx, script.cta, sw, 4);
     const afterY = drawKineticLines(ctx, ctaLines, sx, 326, Math.round(fontSize * 1.16), localT, {
-      textColor: BRAND_COLORS.white,
+      textColor: activeTheme.textOnDark,
     });
 
-    // Borderless compact recap card (#131a2e)
+    // Borderless compact recap card
     const recapY = Math.min(Math.max(afterY + 38, 690), 800);
     roundedRectPath(ctx, sx, recapY, sw, 190, 22);
-    ctx.fillStyle = BRAND_COLORS.navyCard;
+    ctx.fillStyle = activeTheme.darkCard;
     ctx.fill();
 
     ctx.font = '700 21px "JetBrains Mono", monospace';
-    ctx.fillStyle = BRAND_COLORS.gold;
+    ctx.fillStyle = activeTheme.accent;
     ctx.fillText('RINGKASAN AKSI · SIMPAN VIDEO INI', sx + 36, recapY + 32);
 
     ctx.font = '600 30px "Plus Jakarta Sans", sans-serif';
@@ -1628,7 +1643,7 @@ function renderOutroScene(
   } else {
     // 16:9 Widescreen Outro
     drawTagPill(ctx, script.tagPill, sx, 130, 560, true);
-    ctx.fillStyle = BRAND_COLORS.gold;
+    ctx.fillStyle = activeTheme.accent;
     ctx.fillRect(sx, 212, 150, 6);
 
     ctx.font = '700 66px "Space Grotesk", sans-serif';
@@ -1636,7 +1651,7 @@ function renderOutroScene(
     ctx.textBaseline = 'top';
     const ctaLines = wrapText(ctx, script.cta, 1280, 3);
     const afterY = drawKineticLines(ctx, ctaLines, sx, 252, 78, localT, {
-      textColor: BRAND_COLORS.white,
+      textColor: activeTheme.textOnDark,
     });
 
     const btnY = Math.min(Math.max(afterY + 64, 570), 690);
@@ -1701,11 +1716,11 @@ function drawOutroPillButton(
   ctx.scale(scale, scale);
 
   roundedRectPath(ctx, -w / 2, -h / 2, w, h, h / 2);
-  ctx.fillStyle = isActivated ? BRAND_COLORS.emerald : BRAND_COLORS.gold;
+  ctx.fillStyle = isActivated ? activeTheme.emerald : activeTheme.accent;
   ctx.fill();
 
   ctx.font = '700 31px "Space Grotesk", sans-serif';
-  ctx.fillStyle = isActivated ? BRAND_COLORS.white : BRAND_COLORS.navy;
+  ctx.fillStyle = isActivated ? BRAND_COLORS.white : activeTheme.accentTextOnAccent;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(isActivated ? '✓ CEK CAPTION / KOMENTAR' : 'CEK CAPTION / KOMENTAR', 0, 2);
@@ -1789,8 +1804,9 @@ export function renderStudioFrame(
   plan: TimelinePlan,
   ratio: AspectRatioId,
   timeSec: number,
-  options?: { showSafeZone?: boolean }
+  options?: { showSafeZone?: boolean; brandTheme?: ResolvedBrandTheme; isStaticCover?: boolean }
 ): void {
+  activeTheme = options?.brandTheme ?? resolveBrandTheme();
   const cfg = VIDEO_SPEC.ratios[ratio];
   const W = cfg.width;
   const H = cfg.height;
@@ -1807,9 +1823,9 @@ export function renderStudioFrame(
   ctx.save();
 
   if (seg.kind === 'hook') {
-    renderHookScene(ctx, script, ratio, t - seg.startSec, seg.endSec - seg.startSec);
+    renderHookScene(ctx, script, ratio, t - seg.startSec, seg.endSec - seg.startSec, Boolean(options?.isStaticCover));
   } else if (seg.kind === 'wipe_in') {
-    // Gold-Edge Curtain Wipe: Hook underneath, Body rising with 8px #c9a84c top edge
+    // Accent-Edge Curtain Wipe: Hook underneath, Body rising with 8px accent top edge
     const hookSeg = plan.segments[0];
     renderHookScene(ctx, script, ratio, hookSeg.endSec, hookSeg.endSec);
 
@@ -1825,7 +1841,7 @@ export function renderStudioFrame(
     }
     ctx.restore();
 
-    ctx.fillStyle = BRAND_COLORS.gold;
+    ctx.fillStyle = activeTheme.accent;
     ctx.fillRect(0, curtainY, W, 8);
   } else if (seg.kind === 'chapter') {
     const localT = t - seg.startSec;
@@ -1834,7 +1850,6 @@ export function renderStudioFrame(
     const outDur = 0.28;
 
     if (localT < inDur && prevSeg && prevSeg.kind === 'block') {
-      // Gold-Edge Curtain Wipe entering Chapter Divider
       renderBodyBlockScene(ctx, script, plan, prevSeg, ratio, prevSeg.endSec);
       const prog = easeInOutCubic(localT / inDur);
       const cy = Math.round(H * (1 - prog));
@@ -1847,10 +1862,9 @@ export function renderStudioFrame(
       renderChapterDivider(ctx, script, seg, ratio, localT, segDur);
       ctx.restore();
 
-      ctx.fillStyle = BRAND_COLORS.gold;
+      ctx.fillStyle = activeTheme.accent;
       ctx.fillRect(0, cy, W, 8);
     } else if (localT > segDur - outDur && nextSeg && nextSeg.kind === 'block') {
-      // Gold-Edge Curtain Wipe exiting Chapter Divider back to Paper
       renderChapterDivider(ctx, script, seg, ratio, localT, segDur);
       const prog = easeInOutCubic((localT - (segDur - outDur)) / outDur);
       const cy = Math.round(H * (1 - prog));
@@ -1862,7 +1876,7 @@ export function renderStudioFrame(
       renderBodyBlockScene(ctx, script, plan, nextSeg, ratio, nextSeg.startSec);
       ctx.restore();
 
-      ctx.fillStyle = BRAND_COLORS.gold;
+      ctx.fillStyle = activeTheme.accent;
       ctx.fillRect(0, cy, W, 8);
     } else {
       renderChapterDivider(ctx, script, seg, ratio, localT, segDur);
@@ -1878,7 +1892,7 @@ export function renderStudioFrame(
       if (prevSeg.kind === 'block') {
         renderBodyBlockScene(ctx, script, plan, prevSeg, ratio, prevSeg.endSec);
       } else {
-        ctx.fillStyle = BRAND_COLORS.paper;
+        ctx.fillStyle = activeTheme.paperBg;
         ctx.fillRect(0, 0, W, H);
       }
 
@@ -1893,7 +1907,7 @@ export function renderStudioFrame(
       renderOutroScene(ctx, script, ratio, localT);
       ctx.restore();
 
-      ctx.fillStyle = BRAND_COLORS.gold;
+      ctx.fillStyle = activeTheme.accent;
       ctx.fillRect(0, curtainY, W, 8);
     } else {
       renderOutroScene(ctx, script, ratio, localT);
@@ -1910,12 +1924,15 @@ export function renderStudioFrame(
 /**
  * Renders Cover IG 4:5 (1080x1350 PNG) when ratio is 9:16,
  * or Thumbnail YouTube 16:9 (1920x1080 PNG) when ratio is 16:9.
+ * Uses full 100% progress bar on static cover exports!
  */
 export function renderCoverOrThumbnailCanvas(
   script: StudioScript,
   plan: TimelinePlan,
-  ratio: AspectRatioId
+  ratio: AspectRatioId,
+  brandTheme?: ResolvedBrandTheme
 ): HTMLCanvasElement {
+  const theme = brandTheme ?? resolveBrandTheme();
   const cfg = VIDEO_SPEC.ratios[ratio];
 
   const hookCanvas = document.createElement('canvas');
@@ -1924,11 +1941,14 @@ export function renderCoverOrThumbnailCanvas(
   const hookCtx = hookCanvas.getContext('2d');
   if (!hookCtx) throw new Error('Gagal membuat konteks canvas untuk Cover/Thumbnail.');
 
-  // Render settled Hook frame at t = 1.6s
-  renderStudioFrame(hookCtx, script, plan, ratio, 1.6, { showSafeZone: false });
+  // Render settled Hook frame with 100% full progress bar
+  renderStudioFrame(hookCtx, script, plan, ratio, 1.8, {
+    showSafeZone: false,
+    brandTheme: theme,
+    isStaticCover: true,
+  });
 
   if (ratio === '16:9') {
-    // Thumbnail 16:9 (1920x1080) directly from settled Hook
     return hookCanvas;
   }
 
@@ -1939,21 +1959,22 @@ export function renderCoverOrThumbnailCanvas(
   const coverCtx = coverCanvas.getContext('2d');
   if (!coverCtx) throw new Error('Gagal membuat konteks canvas Cover 4:5.');
 
-  coverCtx.fillStyle = BRAND_COLORS.navy;
+  coverCtx.fillStyle = theme.darkBg;
   coverCtx.fillRect(0, 0, cfg.coverWidth, cfg.coverHeight);
   coverCtx.drawImage(hookCanvas, 0, 118, 1080, 1350, 0, 0, 1080, 1350);
 
   // Stamp brand handle cleanly at bottom-left of 4:5 cover
+  const handle = theme.watermark || VIDEO_SPEC.brandHandle;
   coverCtx.save();
-  coverCtx.fillStyle = BRAND_COLORS.gold;
+  coverCtx.fillStyle = theme.accent;
   coverCtx.fillRect(cfg.safeX, 1246, 10, 26);
   coverCtx.fillStyle = 'rgba(255,255,255,0.28)';
   coverCtx.fillRect(cfg.safeX + 14, 1256, 10, 16);
   coverCtx.font = '600 28px "Plus Jakarta Sans", sans-serif';
-  coverCtx.fillStyle = 'rgba(255,255,255,0.84)';
+  coverCtx.fillStyle = 'rgba(255,255,255,0.86)';
   coverCtx.textAlign = 'left';
   coverCtx.textBaseline = 'alphabetic';
-  coverCtx.fillText(VIDEO_SPEC.brandHandle, cfg.safeX + 38, 1268);
+  coverCtx.fillText(handle, cfg.safeX + 38, 1268);
   coverCtx.restore();
 
   return coverCanvas;

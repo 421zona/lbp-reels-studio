@@ -101,12 +101,295 @@ export interface JargonMatch {
   suggestion: string;
 }
 
+export type StudioMode = 'education' | 'product';
+
+export type ProductVisualStyle = 'multi_slide' | 'cinemagraph';
+
+export interface ProductPhotoAsset {
+  id: string;
+  name: string;
+  url: string;
+  width?: number;
+  height?: number;
+}
+
+export interface ProductAffiliateConfig {
+  style: ProductVisualStyle;
+  photos: ProductPhotoAsset[];
+  categoryTag: string;
+  productName: string;
+  valueCompare: string;
+  pricePromo: string;
+  highlights: string;
+  ctaLink: string;
+}
+
+export const DEFAULT_PRODUCT_CONFIG: ProductAffiliateConfig = {
+  style: 'cinemagraph',
+  photos: [],
+  categoryTag: 'REKOMENDASI PRODUK',
+  productName: 'Kopi Arabika Gayo Drip Bag Premium',
+  valueCompare: '100ml -> 250ml',
+  pricePromo: 'Rp 49.000 · Hemat 50%',
+  highlights: 'Gratis Ongkir Seluruh Indonesia\nBonus 2 Sachet Tester\nSegel Fresh Roasting Mingguan',
+  ctaLink: 'Cek Keranjang Kuning',
+};
+
+export type BrandKitPresetId = 'lbp_official' | 'umkm_clean' | 'editorial_minimal' | 'custom';
+
+export interface BrandKitConfig {
+  presetId: BrandKitPresetId;
+  customPrimary: string;
+  customAccent: string;
+  customWatermark: string;
+}
+
+export interface ResolvedBrandTheme {
+  id: BrandKitPresetId;
+  nameId: string;
+  nameEn: string;
+  darkBg: string;
+  darkCard: string;
+  terminalBg: string;
+  accent: string;
+  accentTextOnAccent: string;
+  textOnDark: string;
+  paperBg: string;
+  cardBg: string;
+  inactiveCard: string;
+  ink: string;
+  mutedInk: string;
+  emerald: string;
+  crimson: string;
+  watermark: string;
+}
+
+const BRAND_KIT_STORAGE_KEY = 'lbp_studio_brand_kit';
+
+export const DEFAULT_BRAND_KIT_CONFIG: BrandKitConfig = {
+  presetId: 'lbp_official',
+  customPrimary: '#162447',
+  customAccent: '#c9a84c',
+  customWatermark: '@akun_anda',
+};
+
+export const BRAND_KIT_PRESETS: Array<{
+  id: BrandKitPresetId;
+  nameId: string;
+  nameEn: string;
+  descId: string;
+  descEn: string;
+  swatches: [string, string, string];
+}> = [
+  {
+    id: 'lbp_official',
+    nameId: 'LBP Official (Default)',
+    nameEn: 'LBP Official (Default)',
+    descId: 'Deep Navy #0a0f1e · Matte Gold #c9a84c · Warm Paper #f4f1ea · @learningbyprompting',
+    descEn: 'Deep Navy #0a0f1e · Matte Gold #c9a84c · Warm Paper #f4f1ea · @learningbyprompting',
+    swatches: ['#0a0f1e', '#c9a84c', '#f4f1ea'],
+  },
+  {
+    id: 'umkm_clean',
+    nameId: 'UMKM Clean Light',
+    nameEn: 'UMKM Clean Light',
+    descId: 'Putih Bersih #ffffff · Hijau Emerald #1e825c · Aksen Hangat #d97706',
+    descEn: 'Clean White #ffffff · Emerald Green #1e825c · Warm Amber #d97706',
+    swatches: ['#1e825c', '#d97706', '#ffffff'],
+  },
+  {
+    id: 'editorial_minimal',
+    nameId: 'Editorial Minimal',
+    nameEn: 'Editorial Minimal',
+    descId: 'Krem Gading #f7f6f1 · Hitam Arang #181818 · Cokelat Kayu #8a6546',
+    descEn: 'Ivory Cream #f7f6f1 · Charcoal Black #181818 · Warm Wood #8a6546',
+    swatches: ['#181818', '#8a6546', '#f7f6f1'],
+  },
+  {
+    id: 'custom',
+    nameId: 'Kustom Brand Sendiri',
+    nameEn: 'Custom Brand Kit',
+    descId: 'Pilih 2 warna utama + watermark @akun_anda (tersimpan otomatis di browser).',
+    descEn: 'Pick 2 brand colors + custom @handle watermark (auto-saved locally).',
+    swatches: ['#162447', '#c9a84c', '#f7f6f1'],
+  },
+];
+
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '').trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean.padEnd(6, '0').slice(0, 6);
+  const n = parseInt(full, 16);
+  if (!Number.isFinite(n)) return [10, 15, 30];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function getRelativeLuminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex).map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function shiftHexColor(hex: string, delta: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  const clampByte = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  const toHex = (v: number) => clampByte(v).toString(16).padStart(2, '0');
+  return `#${toHex(r + delta)}${toHex(g + delta)}${toHex(b + delta)}`;
+}
+
+export function resolveBrandTheme(config?: BrandKitConfig): ResolvedBrandTheme {
+  const preset = config?.presetId ?? 'lbp_official';
+
+  if (preset === 'umkm_clean') {
+    return {
+      id: 'umkm_clean',
+      nameId: 'UMKM Clean Light',
+      nameEn: 'UMKM Clean Light',
+      darkBg: '#1e825c',
+      darkCard: '#176849',
+      terminalBg: '#123d2d',
+      accent: '#d97706',
+      accentTextOnAccent: '#ffffff',
+      textOnDark: '#ffffff',
+      paperBg: '#ffffff',
+      cardBg: '#ffffff',
+      inactiveCard: '#eef4f1',
+      ink: '#0f2920',
+      mutedInk: '#4d665c',
+      emerald: '#1e825c',
+      crimson: '#e84c4c',
+      watermark: config?.customWatermark?.trim() || '@learningbyprompting',
+    };
+  }
+
+  if (preset === 'editorial_minimal') {
+    return {
+      id: 'editorial_minimal',
+      nameId: 'Editorial Minimal',
+      nameEn: 'Editorial Minimal',
+      darkBg: '#181818',
+      darkCard: '#242424',
+      terminalBg: '#141414',
+      accent: '#8a6546',
+      accentTextOnAccent: '#ffffff',
+      textOnDark: '#ffffff',
+      paperBg: '#f7f6f1',
+      cardBg: '#ffffff',
+      inactiveCard: '#ece9e0',
+      ink: '#181818',
+      mutedInk: '#5e5a53',
+      emerald: '#1e825c',
+      crimson: '#c93b3b',
+      watermark: config?.customWatermark?.trim() || '@learningbyprompting',
+    };
+  }
+
+  if (preset === 'custom') {
+    const primary = /^#[0-9a-f]{3,6}$/i.test(config?.customPrimary || '')
+      ? config!.customPrimary
+      : DEFAULT_BRAND_KIT_CONFIG.customPrimary;
+    const accent = /^#[0-9a-f]{3,6}$/i.test(config?.customAccent || '')
+      ? config!.customAccent
+      : DEFAULT_BRAND_KIT_CONFIG.customAccent;
+    const primaryLum = getRelativeLuminance(primary);
+    const accentLum = getRelativeLuminance(accent);
+    const wm = config?.customWatermark?.trim() || '@akun_anda';
+
+    return {
+      id: 'custom',
+      nameId: 'Kustom Brand Sendiri',
+      nameEn: 'Custom Brand Kit',
+      darkBg: primary,
+      darkCard: primaryLum < 0.25 ? shiftHexColor(primary, 16) : shiftHexColor(primary, -18),
+      terminalBg: primaryLum < 0.2 ? shiftHexColor(primary, -8) : '#121826',
+      accent,
+      accentTextOnAccent: accentLum > 0.36 ? '#0a0f1e' : '#ffffff',
+      textOnDark: primaryLum > 0.45 ? '#0a0f1e' : '#ffffff',
+      paperBg: '#f7f6f1',
+      cardBg: '#ffffff',
+      inactiveCard: '#ece8df',
+      ink: '#141824',
+      mutedInk: '#545b6b',
+      emerald: '#1e825c',
+      crimson: '#e84c4c',
+      watermark: wm,
+    };
+  }
+
+  return {
+    id: 'lbp_official',
+    nameId: 'LBP Official (Default)',
+    nameEn: 'LBP Official (Default)',
+    darkBg: '#0a0f1e',
+    darkCard: '#131a2e',
+    terminalBg: '#0d1324',
+    accent: '#c9a84c',
+    accentTextOnAccent: '#0a0f1e',
+    textOnDark: '#ffffff',
+    paperBg: '#f4f1ea',
+    cardBg: '#ffffff',
+    inactiveCard: '#ebe5d8',
+    ink: '#0a0f1e',
+    mutedInk: '#545b6b',
+    emerald: '#1e825c',
+    crimson: '#e84c4c',
+    watermark: '@learningbyprompting',
+  };
+}
+
+export function loadBrandKitFromStorage(): BrandKitConfig {
+  if (typeof window === 'undefined') return DEFAULT_BRAND_KIT_CONFIG;
+  try {
+    const raw = window.localStorage.getItem(BRAND_KIT_STORAGE_KEY);
+    if (!raw) return DEFAULT_BRAND_KIT_CONFIG;
+    const parsed = JSON.parse(raw) as Partial<BrandKitConfig>;
+    const validPreset: BrandKitPresetId =
+      parsed.presetId === 'umkm_clean' ||
+      parsed.presetId === 'editorial_minimal' ||
+      parsed.presetId === 'custom' ||
+      parsed.presetId === 'lbp_official'
+        ? parsed.presetId
+        : 'lbp_official';
+    return {
+      presetId: validPreset,
+      customPrimary: parsed.customPrimary || DEFAULT_BRAND_KIT_CONFIG.customPrimary,
+      customAccent: parsed.customAccent || DEFAULT_BRAND_KIT_CONFIG.customAccent,
+      customWatermark: parsed.customWatermark || DEFAULT_BRAND_KIT_CONFIG.customWatermark,
+    };
+  } catch {
+    return DEFAULT_BRAND_KIT_CONFIG;
+  }
+}
+
+export function persistBrandKitToStorage(cfg: BrandKitConfig): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(BRAND_KIT_STORAGE_KEY, JSON.stringify(cfg));
+  } catch {
+    // Ignore storage quota or iframe restrictions
+  }
+}
+
 export type TimelineSegmentKind =
   | 'hook'
   | 'wipe_in'
   | 'block'
   | 'chapter'
-  | 'outro';
+  | 'outro'
+  | 'product_hook'
+  | 'product_slide'
+  | 'product_intro'
+  | 'product_decode'
+  | 'product_showcase'
+  | 'product_upgrade'
+  | 'product_outro';
 
 export interface TimelineSegment {
   id: string;
@@ -117,6 +400,8 @@ export interface TimelineSegment {
   /** Index into script.blocks when kind === 'block' */
   blockIndex?: number;
   block?: ScriptBlock;
+  /** Photo slide index for Product/Affiliate multi-slide mode */
+  photoIndex?: number;
   /** Resolved motion graphic component from the 16-component LBP library */
   motionComponent?: MotionComponentId;
   /** Resolved Foley audio sync profile */
@@ -387,7 +672,7 @@ export function parseBodyBlockLine(rawLine: string, idx: number): ScriptBlock {
  * - Middle lines = Dynamic blocks (step, PROMPT:, VS:, ANGKA:, HENING:)
  * - Last line = CTA
  */
-export function parseSingleScriptText(raw: string, fallbackTag = 'POLA PROMPTING'): StudioScript {
+export function parseSingleScriptText(raw: string, fallbackTag = 'STUDI KASUS · LBP'): StudioScript {
   const rawLines = raw
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -397,9 +682,11 @@ export function parseSingleScriptText(raw: string, fallbackTag = 'POLA PROMPTING
   const contentLines: string[] = [];
 
   for (const line of rawLines) {
-    const tagMatch = line.match(/^(?:TAG|PILL|KATEGORI)\s*[:\-]\s*(.+)$/i);
+    // Support both "#TAG: ..." and "TAG: ..." / "PILL: ..." / "KATEGORI: ..."
+    const tagMatch = line.match(/^#?\s*(?:TAG|PILL|KATEGORI)\s*[:\-]\s*(.+)$/i);
     if (tagMatch) {
-      tagPill = tagMatch[1].trim().toUpperCase();
+      const cleanedTag = tagMatch[1].trim().toUpperCase();
+      tagPill = cleanedTag === 'POLA PROMPTING V2' ? 'STUDI KASUS · LBP' : cleanedTag;
     } else {
       contentLines.push(line);
     }
@@ -479,7 +766,7 @@ export function serializeScriptToText(script: StudioScript): string {
 /**
  * Parses bulk text separated by "---" into BatchScriptItem[].
  */
-export function parseBulkScriptsText(raw: string, defaultTag = 'POLA PROMPTING'): BatchScriptItem[] {
+export function parseBulkScriptsText(raw: string, defaultTag = 'STUDI KASUS · LBP'): BatchScriptItem[] {
   const segments = raw
     .split(/\n\s*---+\s*\n|^---+\s*$/m)
     .map((s) => s.trim())
@@ -1214,8 +1501,235 @@ function formatSrtTimestamp(sec: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms).padStart(3, '0')}`;
 }
 
+function lowerFirstChar(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  if (/^[A-Z]{2,}/.test(trimmed)) return trimmed;
+  return trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
+}
+
+/**
+ * Parses "100ml -> 250ml" or "Rp 99rb -> Rp 49 ribu" into old/new value parts.
+ */
+export function parseProductValueCompare(valueCompare: string): { oldVal: string; newVal: string } | null {
+  const trimmed = (valueCompare || '').trim();
+  if (!trimmed) return null;
+  const parts = trimmed.split(/\s*(?:->|→|=>|\|)\s*/).filter(Boolean);
+  if (parts.length >= 2) {
+    return { oldVal: parts[0].trim(), newVal: parts[1].trim() };
+  }
+  return { oldVal: '', newVal: trimmed };
+}
+
+/**
+ * Extracts 2-3 clean highlight/bonus lines for Product/Affiliate mode.
+ */
+export function parseProductHighlights(highlights: string): string[] {
+  return (highlights || '')
+    .split(/\r?\n|\|/)
+    .map((l) => cleanMarkdownLine(l))
+    .filter(Boolean)
+    .slice(0, 4);
+}
+
+/**
+ * Builds the exact TimelinePlan for Product / Affiliate Mode:
+ * - Cinemagraph Photo-Overlay: locked to 15.0s (0-1.3 intro, 1.3-2.6 decode, 2.6-6.0 showcase, 6.0-12.5 spec upgrade, 12.5-15.0 brand curtain)
+ * - Multi-Slide Showcase: flexible duration with Ken Burns slides + Gold-Edge Wipe transitions + CTA outro
+ */
+export function buildProductTimelinePlan(
+  config: ProductAffiliateConfig,
+  preset: DurationPresetId = 'auto'
+): TimelinePlan {
+  const fps = VIDEO_SPEC.fps;
+
+  if (config.style === 'cinemagraph') {
+    const totalDurationSec = 15.0;
+    const segments: TimelineSegment[] = [
+      {
+        id: 'prod-intro',
+        kind: 'product_intro',
+        startSec: 0.0,
+        endSec: 1.3,
+        label: 'Cinemagraph Opening',
+        motionLabel: 'Micro-Zoom 1.00→1.04',
+      },
+      {
+        id: 'prod-decode',
+        kind: 'product_decode',
+        startSec: 1.3,
+        endSec: 2.6,
+        label: 'Kinetic Title Decode',
+        motionLabel: 'Kinetic Text Decode / Scramble',
+      },
+      {
+        id: 'prod-showcase',
+        kind: 'product_showcase',
+        startSec: 2.6,
+        endSec: 6.0,
+        label: 'Fokus Objek Produk',
+        motionLabel: 'Photo Focus + Vignette Scrim',
+      },
+      {
+        id: 'prod-upgrade',
+        kind: 'product_upgrade',
+        startSec: 6.0,
+        endSec: 12.5,
+        label: 'Spec / Value Upgrade',
+        motionLabel: 'Nilai Lama Dicoret → Nilai Baru + 2 Bonus',
+      },
+      {
+        id: 'prod-outro',
+        kind: 'product_outro',
+        startSec: 12.5,
+        endSec: 15.0,
+        label: 'Brand Curtain & CTA',
+        motionLabel: 'Full-Bleed Brand Curtain + Kapsul CTA',
+      },
+    ];
+
+    return {
+      totalDurationSec,
+      totalFrames: Math.round(totalDurationSec * fps),
+      fps,
+      segments,
+      hasChapters: false,
+      silenceDrops: [],
+    };
+  }
+
+  // Multi-Slide Showcase
+  const slideCount = Math.max(2, Math.min(4, config.photos.length || 3));
+  const presetSec = DURATION_PRESETS.find((p) => p.id === preset)?.seconds ?? null;
+  const hookDur = 2.4;
+  const wipeDur = 0.3;
+  const outroDur = 2.3;
+  const autoTotal = hookDur + wipeDur + slideCount * 3.2 + outroDur;
+  const targetTotalSec = presetSec ?? Math.max(12, Math.round(autoTotal * 10) / 10);
+  const bodyBudget = Math.max(4, targetTotalSec - hookDur - wipeDur - outroDur);
+  const eachSlide = bodyBudget / slideCount;
+
+  const segments: TimelineSegment[] = [];
+  let cursor = 0;
+
+  segments.push({
+    id: 'prod-hook',
+    kind: 'product_hook',
+    startSec: cursor,
+    endSec: cursor + hookDur,
+    label: 'Hero Produk',
+    motionLabel: 'Brand Header + Foto Produk',
+  });
+  cursor += hookDur;
+
+  segments.push({
+    id: 'prod-wipe',
+    kind: 'wipe_in',
+    startSec: cursor,
+    endSec: cursor + wipeDur,
+    label: 'Gold-Edge Wipe',
+    motionLabel: 'Gold-Edge Curtain Wipe',
+  });
+  cursor += wipeDur;
+
+  for (let i = 0; i < slideCount; i++) {
+    segments.push({
+      id: `prod-slide-${i + 1}`,
+      kind: 'product_slide',
+      startSec: cursor,
+      endSec: cursor + eachSlide,
+      label: `Slide Produk 0${i + 1}`,
+      photoIndex: i,
+      motionLabel: `Ken Burns 1.00→1.06 · Slide 0${i + 1}`,
+    });
+    cursor += eachSlide;
+  }
+
+  segments.push({
+    id: 'prod-outro',
+    kind: 'product_outro',
+    startSec: cursor,
+    endSec: targetTotalSec,
+    label: 'CTA Order',
+    motionLabel: 'Brand Curtain + Tombol Order',
+  });
+
+  return {
+    totalDurationSec: targetTotalSec,
+    totalFrames: Math.round(targetTotalSec * fps),
+    fps,
+    segments,
+    hasChapters: false,
+    silenceDrops: [],
+  };
+}
+
+export function generateProductCleanVoText(config: ProductAffiliateConfig): string {
+  const parts: string[] = [];
+  if (config.productName.trim()) {
+    parts.push(ensureSentencePunctuation(config.productName));
+  }
+  const cmp = parseProductValueCompare(config.valueCompare);
+  if (cmp && cmp.oldVal && cmp.newVal) {
+    parts.push(ensureSentencePunctuation(`Kini hadir peningkatan dari ${cmp.oldVal} menjadi ${cmp.newVal}`));
+  } else if (cmp?.newVal) {
+    parts.push(ensureSentencePunctuation(cmp.newVal));
+  }
+  if (config.pricePromo.trim()) {
+    parts.push(ensureSentencePunctuation(`Tersedia dengan promo ${config.pricePromo}`));
+  }
+  const highlights = parseProductHighlights(config.highlights);
+  highlights.forEach((h) => parts.push(ensureSentencePunctuation(h)));
+  if (config.ctaLink.trim()) {
+    parts.push(ensureSentencePunctuation(`Langsung pesan sekarang melalui ${config.ctaLink}`));
+  }
+  return parts.join('\n\n');
+}
+
+export function generateProductSyncedSrt(config: ProductAffiliateConfig, plan: TimelinePlan): string {
+  const highlights = parseProductHighlights(config.highlights);
+  const cmp = parseProductValueCompare(config.valueCompare);
+  const cues: Array<{ start: number; end: number; text: string }> = [];
+
+  for (const seg of plan.segments) {
+    if (seg.kind === 'wipe_in' || seg.kind === 'product_intro') continue;
+    if (seg.kind === 'product_decode' || seg.kind === 'product_hook') {
+      if (config.productName.trim()) {
+        cues.push({ start: seg.startSec, end: seg.endSec, text: config.productName.trim() });
+      }
+    } else if (seg.kind === 'product_showcase') {
+      const line = highlights[0] || config.pricePromo.trim() || config.productName.trim();
+      if (line) cues.push({ start: seg.startSec, end: seg.endSec, text: line });
+    } else if (seg.kind === 'product_upgrade') {
+      const mid = seg.startSec + (seg.endSec - seg.startSec) * 0.5;
+      const specLine =
+        cmp && cmp.oldVal && cmp.newVal
+          ? `Dari ${cmp.oldVal} jadi ${cmp.newVal} — ${config.pricePromo.trim()}`
+          : config.pricePromo.trim();
+      const bonusLine = highlights.slice(0, 2).join(' · ');
+      if (specLine) cues.push({ start: seg.startSec, end: mid, text: specLine });
+      if (bonusLine) cues.push({ start: mid, end: seg.endSec, text: bonusLine });
+    } else if (seg.kind === 'product_slide') {
+      const idx = seg.photoIndex ?? 0;
+      const line = highlights[idx] || config.pricePromo.trim() || config.productName.trim();
+      if (line) cues.push({ start: seg.startSec, end: seg.endSec, text: line });
+    } else if (seg.kind === 'product_outro') {
+      const cta = config.ctaLink.trim() || 'Cek Keranjang Kuning';
+      cues.push({ start: seg.startSec, end: seg.endSec, text: cta });
+    }
+  }
+
+  return cues
+    .map((c, i) => `${i + 1}\n${formatSrtTimestamp(c.start)} --> ${formatSrtTimestamp(c.end)}\n${c.text}`)
+    .join('\n\n')
+    .concat('\n');
+}
+
 /**
  * Generates an auto-synced SubRip (.srt) subtitle file matching every segment of the TimelinePlan.
+ * - VS: (A | B) -> natural sentence "Bukan A, tapi B" (no "->" arrow)
+ * - ANGKA: (X | Y) -> "X — Y" (clean em-dash without stiff raw pipe/hyphen)
+ * - PROMPT: preserves [VARIABEL] square brackets intact
  */
 export function generateSyncedSrt(script: StudioScript, plan: TimelinePlan): string {
   const cues: Array<{ start: number; end: number; text: string }> = [];
@@ -1239,14 +1753,19 @@ export function generateSyncedSrt(script: StudioScript, plan: TimelinePlan): str
 
       if (blk.kind === 'hening' || seg.hasAutoSilenceDrop) {
         cueStart = Math.min(seg.endSec - 0.2, seg.startSec + VIDEO_SPEC.heningDropSec);
-      } else if (blk.kind === 'vs') {
+      }
+
+      if (blk.kind === 'vs') {
         const right = stripVoPrefixes(blk.secondary || '');
-        line = right ? `${line} -> ${right}` : line;
+        line = right
+          ? `Bukan ${lowerFirstChar(line)}, tapi ${lowerFirstChar(right)}`
+          : line;
       } else if (blk.kind === 'angka') {
-        const desc = stripVoPrefixes(blk.secondary || '');
+        const desc = stripVoPrefixes(blk.secondary || '').replace(/^[—–\-:\s]+/, '');
         line = desc ? `${line} — ${desc}` : line;
       } else if (blk.kind === 'prompt') {
-        line = line.replace(/\[([^\]]+)\]/g, '$1');
+        // Explicitly preserve [VARIABEL] brackets on PROMPT: blocks
+        line = stripVoPrefixes(blk.primary);
       }
 
       if (line) {
@@ -1267,7 +1786,7 @@ export function generateSyncedSrt(script: StudioScript, plan: TimelinePlan): str
     .concat('\n');
 }
 
-export const DEFAULT_V2_SCRIPT_TEXT = `TAG: POLA PROMPTING V2
+export const DEFAULT_V2_SCRIPT_TEXT = `#TAG: STUDI KASUS · LBP
 Kenapa hasil AI sering terasa generik padahal prompt kamu sudah panjang?
 Bukan panjang kalimatnya yang menentukan kualitas, tapi struktur kendali di tiga baris pertama.
 ANGKA: 96% | LEBIH RELEVAN
@@ -1276,7 +1795,7 @@ PROMPT: Bertindaklah sebagai [editor senior], ubah catatan [topik] menjadi [3 po
 HENING: Satu batasan yang tajam mengalahkan sepuluh kalimat pujian.
 Ambil templat 4 blok siap pakai ini di kolom caption sekarang.`;
 
-export const SAMPLE_WEEKLY_TXT_V2 = `TAG: POLA PROMPTING
+export const SAMPLE_WEEKLY_TXT_V2 = `#TAG: STUDI KASUS · LBP
 Kenapa hasil AI sering terasa generik padahal prompt kamu sudah panjang?
 Bukan panjang kalimatnya yang menentukan kualitas, tapi struktur kendali di tiga baris pertama.
 ANGKA: 96% | LEBIH RELEVAN
@@ -1285,7 +1804,7 @@ PROMPT: Bertindaklah sebagai [editor senior], ubah catatan [topik] menjadi [3 po
 HENING: Satu batasan yang tajam mengalahkan sepuluh kalimat pujian.
 Ambil templat 4 blok siap pakai ini di kolom caption sekarang.
 ---
-TAG: KECEPATAN RISET
+#TAG: KECEPATAN RISET
 Cara memangkas riset materi 90 menit menjadi kerangka siap pakai dalam 20 menit.
 Pisahkan tahap pengumpulan sudut pandang dari tahap penulisan naskah akhir.
 ANGKA: 3.4X | LEBIH CEPAT
