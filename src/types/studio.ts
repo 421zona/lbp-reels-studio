@@ -441,7 +441,7 @@ export const BRAND_COLORS = {
 
 export const VIDEO_SPEC = {
   fps: 30,
-  sampleRate: 44100,
+  sampleRate: 48000,
   brandHandle: '@learningbyprompting',
   heningDropSec: 0.35,
   ratios: {
@@ -1274,7 +1274,7 @@ export function buildTimelinePlan(
       case 'prompt':
         return 3.5;
       case 'hening':
-        return 3.2;
+        return 2.95;
       case 'vs':
         return 3.3;
       case 'angka':
@@ -1289,7 +1289,8 @@ export function buildTimelinePlan(
 
   const hookDur = 2.6;
   const wipeDur = 0.3;
-  const outroDur = presetSeconds && presetSeconds >= 60 ? 3.2 : 2.2;
+  // Outro ends cleanly 0.90s after the Button Tap at +0.65s (1.55s total outro, zero long silent tail)
+  const outroDur = 1.55;
 
   const rawAutoBody = blocks.reduce((acc, b) => acc + blockAutoSec(b), 0);
   const autoTotal = hookDur + wipeDur + rawAutoBody + outroDur;
@@ -1603,7 +1604,7 @@ export function buildProductTimelinePlan(
   const presetSec = DURATION_PRESETS.find((p) => p.id === preset)?.seconds ?? null;
   const hookDur = 2.4;
   const wipeDur = 0.3;
-  const outroDur = 2.3;
+  const outroDur = 1.55;
   const autoTotal = hookDur + wipeDur + slideCount * 3.2 + outroDur;
   const targetTotalSec = presetSec ?? Math.max(12, Math.round(autoTotal * 10) / 10);
   const bodyBudget = Math.max(4, targetTotalSec - hookDur - wipeDur - outroDur);
