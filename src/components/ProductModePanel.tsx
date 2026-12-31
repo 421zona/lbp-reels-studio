@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { ImagePlus, ShieldCheck, Trash2 } from 'lucide-react';
 import { StudioStrings } from '../i18n/translations';
 import { ProductAffiliateConfig, ProductVisualStyle } from '../types/studio';
+import { INPUT_LIMITS } from '../utils/inputLimits';
 
 interface ProductModePanelProps {
   config: ProductAffiliateConfig;
@@ -155,6 +156,7 @@ export function ProductModePanel({
           <input
             id="prod-name"
             type="text"
+            maxLength={INPUT_LIMITS.productName}
             value={config.productName}
             onChange={(e) => patch({ productName: e.target.value })}
             className="w-full rounded-lg border border-[#ddd8cd] bg-white px-3 py-1.5 text-xs font-medium text-[#0a0f1e] focus:border-[#0a0f1e] focus:outline-none"
@@ -168,6 +170,7 @@ export function ProductModePanel({
           <input
             id="prod-compare"
             type="text"
+            maxLength={INPUT_LIMITS.productValueCompare}
             value={config.valueCompare}
             placeholder={t.productValueComparePlaceholder}
             onChange={(e) => patch({ valueCompare: e.target.value })}
@@ -182,6 +185,7 @@ export function ProductModePanel({
           <input
             id="prod-price"
             type="text"
+            maxLength={INPUT_LIMITS.productPrice}
             value={config.pricePromo}
             onChange={(e) => patch({ pricePromo: e.target.value })}
             className="w-full rounded-lg border border-[#ddd8cd] bg-white px-3 py-1.5 font-mono text-xs font-semibold text-[#1e825c] focus:border-[#0a0f1e] focus:outline-none"
@@ -195,6 +199,7 @@ export function ProductModePanel({
           <textarea
             id="prod-highlights"
             rows={2}
+            maxLength={INPUT_LIMITS.productHighlights}
             value={config.highlights}
             placeholder={t.productHighlightsPlaceholder}
             onChange={(e) => patch({ highlights: e.target.value })}
@@ -209,6 +214,7 @@ export function ProductModePanel({
           <input
             id="prod-cta"
             type="text"
+            maxLength={INPUT_LIMITS.productCta}
             value={config.ctaLink}
             placeholder={t.productCtaPlaceholder}
             onChange={(e) => patch({ ctaLink: e.target.value })}

@@ -19,6 +19,7 @@ import {
 } from '../audio/foleyEngine';
 import { triggerBrowserDownload } from '../export/videoExporter';
 import { StudioLang, StudioStrings } from '../i18n/translations';
+import { INPUT_LIMITS } from '../utils/inputLimits';
 import {
   ARCHETYPE_OPTIONS,
   AspectRatioId,
@@ -340,6 +341,7 @@ export function AdvancedDrawer({
                 </div>
                 <textarea
                   rows={2}
+                  maxLength={INPUT_LIMITS.hook}
                   value={script.hook}
                   onChange={(e) => commitScript({ ...script, hook: e.target.value })}
                   className="w-full rounded-lg border border-[#ddd8cd] bg-white px-3 py-2 text-xs text-[#0a0f1e] focus:border-[#0a0f1e] focus:outline-none"
@@ -351,6 +353,7 @@ export function AdvancedDrawer({
                 <label className="text-xs font-semibold text-[#0a0f1e]">{t.konsepLabel}</label>
                 <input
                   type="text"
+                  maxLength={INPUT_LIMITS.konsep}
                   value={script.konsep}
                   onChange={(e) => commitScript({ ...script, konsep: e.target.value })}
                   className="w-full rounded-lg border border-[#ddd8cd] bg-white px-3 py-2 text-xs text-[#0a0f1e] focus:border-[#0a0f1e] focus:outline-none"
@@ -435,6 +438,7 @@ export function AdvancedDrawer({
 
                       <input
                         type="text"
+                        maxLength={INPUT_LIMITS.blockPrimary}
                         value={blk.primary}
                         onChange={(e) => handleUpdateBlock(idx, { primary: e.target.value })}
                         className="w-full rounded-lg border border-[#ddd8cd] bg-[#faf9f5] px-3 py-1.5 text-xs text-[#0a0f1e] focus:border-[#0a0f1e] focus:bg-white focus:outline-none"
@@ -443,6 +447,7 @@ export function AdvancedDrawer({
                       {(blk.kind === 'vs' || blk.kind === 'angka') && (
                         <input
                           type="text"
+                          maxLength={INPUT_LIMITS.blockSecondary}
                           value={blk.secondary || ''}
                           onChange={(e) => handleUpdateBlock(idx, { secondary: e.target.value })}
                           placeholder={blk.kind === 'vs' ? 'Pola benar (kanan)...' : 'Label metrik...'}
@@ -468,6 +473,7 @@ export function AdvancedDrawer({
                 </div>
                 <textarea
                   rows={2}
+                  maxLength={INPUT_LIMITS.cta}
                   value={script.cta}
                   onChange={(e) => commitScript({ ...script, cta: e.target.value })}
                   className="w-full rounded-lg border border-[#ddd8cd] bg-white px-3 py-2 text-xs text-[#0a0f1e] focus:border-[#0a0f1e] focus:outline-none"

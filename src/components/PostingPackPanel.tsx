@@ -7,6 +7,7 @@ import {
   PostingPackDraft,
 } from '../utils/postingPack';
 import { ProductAffiliateConfig, StudioMode, StudioScript } from '../types/studio';
+import { INPUT_LIMITS } from '../utils/inputLimits';
 
 interface PostingPackPanelProps {
   lang: StudioLang;
@@ -198,6 +199,7 @@ export function PostingPackPanel({
         </div>
         <textarea
           rows={3}
+          maxLength={INPUT_LIMITS.postingVo}
           value={draft.voScript}
           onChange={(e) => {
             setIsManuallyEdited(true);
@@ -217,6 +219,7 @@ export function PostingPackPanel({
         </div>
         <textarea
           rows={5}
+          maxLength={INPUT_LIMITS.postingCaption}
           value={draft.igCaption}
           onChange={(e) => {
             setIsManuallyEdited(true);
@@ -245,6 +248,7 @@ export function PostingPackPanel({
         </div>
         <input
           type="text"
+          maxLength={INPUT_LIMITS.postingYtTitle}
           value={draft.ytTitle}
           onChange={(e) => {
             setIsManuallyEdited(true);
@@ -268,6 +272,7 @@ export function PostingPackPanel({
         </div>
         <textarea
           rows={4}
+          maxLength={INPUT_LIMITS.postingYtDesc}
           value={draft.ytDescription}
           onChange={(e) => {
             setIsManuallyEdited(true);
@@ -297,6 +302,7 @@ export function PostingPackPanel({
               </span>
               <input
                 type="text"
+                maxLength={INPUT_LIMITS.postingTag}
                 value={tag}
                 onChange={(e) => {
                   const val = e.target.value.replace(/,/g, '');
@@ -334,6 +340,7 @@ export function PostingPackPanel({
               </div>
               <textarea
                 rows={idx === 1 ? 3 : 2}
+                maxLength={INPUT_LIMITS.postingThread}
                 value={draft.threadsBubbles[idx]}
                 onChange={(e) => {
                   const val = e.target.value;

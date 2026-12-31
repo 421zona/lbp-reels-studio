@@ -28,6 +28,16 @@ import {
 } from './export/videoExporter';
 import { getInitialLang, persistLang, StudioLang, TRANSLATIONS } from './i18n/translations';
 import {
+  checkImageFileContent,
+  checkImageFileMeta,
+  checkScriptFileContent,
+  checkScriptFileMeta,
+  readHeadBytes,
+  uploadErrorMessage,
+  UploadErrorReason,
+} from './utils/fileValidation';
+import { INPUT_LIMITS } from './utils/inputLimits';
+import {
   AspectRatioId,
   BatchScriptItem,
   BrandKitConfig,
@@ -161,14 +171,35 @@ export default function App() {
       ? `Batch #${String(batchPreviewItem.index).padStart(2, '0')} · ${formatTimecode(activePlan.totalDurationSec)}`
       : `${activeScript.tagPill} · ${formatTimecode(activePlan.totalDurationSec)}`;
 
-  const handleAddProductPhotos = (fileList: FileList | File[]) => {
-    const incoming = Array.from(fileList).filter((f) =>
-      /\.(jpe?g|png|webp)$/i.test(f.name) || /^image\/(jpeg|png|webp)$/i.test(f.type)
-    );
+  const handleAddProductPhotos = async (fileList: FileList | File[]) => {
+    const incoming = Array.from(fileList);
     if (incoming.length === 0) return;
 
     const remainingSlots = Math.max(0, 4 - productConfig.photos.length);
-    const accepted = incoming.slice(0, remainingSlots);
+    if (remainingSlots === 0) return;
+
+    const rejected: { reason: UploadErrorReason; name: string }[] = [];
+    const accepted: File[] = [];
+    for (const file of incoming) {
+      if (accepted.length >= remainingSlots) break;
+      const meta = checkImageFileMeta(file);
+      if (!meta.ok) {
+        rejected.push({ reason: meta.reason!, name: file.name });
+        continue;
+      }
+      const head = await readHeadBytes(file, 16);
+      const contentCheck = checkImageFileContent(file.name, head);
+      if (!contentCheck.ok) {
+        rejected.push({ reason: contentCheck.reason!, name: file.name });
+        continue;
+      }
+      accepted.push(file);
+    }
+
+    if (rejected.length > 0) {
+      const first = rejected[0];
+      setNotice({ type: 'error', message: uploadErrorMessage(first.reason, lang, first.name) });
+    }
     if (accepted.length === 0) return;
 
     const addedAssets: ProductPhotoAsset[] = accepted.map((file, idx) => {
@@ -240,9 +271,42 @@ export default function App() {
 
   const handleUploadFile = async (file: File | undefined) => {
     if (!file) return;
+    const metaCheck = checkScriptFileMeta(file);
+    if (!metaCheck.ok) {
+      setNotice({ type: 'error', message: uploadErrorMessage(metaCheck.reason!, lang, file.name) });
+      return;
+    }
     try {
-      const content = await file.text();
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let content: string;
+      try {
+        content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      } catch {
+        setNotice({
+          type: 'error',
+          message: uploadErrorMessage('script-binary', lang, file.name),
+        });
+        return;
+      }
+      const contentCheck = checkScriptFileContent(file.name, bytes, content);
+      if (!contentCheck.ok) {
+        setNotice({
+          type: 'error',
+          message: uploadErrorMessage(contentCheck.reason!, lang, file.name),
+        });
+        return;
+      }
       const result = parseUploadedScriptFile(file.name, content);
+      const tooLong =
+        (result.mode === 'batch' && (result.batchText || '').length > INPUT_LIMITS.batchText) ||
+        (result.mode === 'single' && (result.singleText || '').length > INPUT_LIMITS.quickPaste);
+      if (tooLong) {
+        setNotice({
+          type: 'error',
+          message: uploadErrorMessage('script-too-large', lang, file.name),
+        });
+        return;
+      }
       if (result.mode === 'batch' && result.batchText) {
         setRawBatchText(result.batchText);
         setBatchPreviewItem(null);
@@ -679,6 +743,7 @@ export default function App() {
 
                 <textarea
                   id="daily-quick-paste"
+                  maxLength={INPUT_LIMITS.quickPaste}
                   value={draftPasteText}
                   onChange={(e) => setDraftPasteText(e.target.value)}
                   placeholder={t.quickPastePlaceholder}

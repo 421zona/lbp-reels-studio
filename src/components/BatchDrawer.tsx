@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { AlertTriangle, Archive, Check, Eye, FileText, Trash2, X } from 'lucide-react';
 import { StudioStrings } from '../i18n/translations';
+import { INPUT_LIMITS } from '../utils/inputLimits';
 import {
   AspectRatioId,
   BatchScriptItem,
@@ -110,6 +111,7 @@ export function BatchDrawer({
 
           <textarea
             rows={10}
+            maxLength={INPUT_LIMITS.batchText}
             value={rawBatchText}
             onChange={(e) => onChangeBatchText(e.target.value)}
             disabled={isExporting}
