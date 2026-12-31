@@ -43,8 +43,9 @@ Peramban memakai **irisan** keduanya, jadi yang berlaku adalah aturan tersebar-s
    menyuntik preamble inline — jadi di dev `'unsafe-inline'` boleh tetap ada, **tetapi hanya di
    dev**; produksi tanpa kelonggaran.
 3. Ganti 2 atribut `style` React:
-   - `AdvancedDrawer.tsx:522`: delapan warna swatch tetap → kelas CSS (mis. `.swatch-1` … `.swatch-8`),
-     atau `ref.current.style.backgroundColor = hex` (CSSOM, diizinkan CSP).
+   - `AdvancedDrawer.tsx:522`: 4 preset merek × 3 warna swatch = 12 hex tetap
+     (`src/types/studio.ts:206-230`) → kelas CSS (12 kelas `.swatch-…`), atau
+     `ref.current.style.backgroundColor = hex` (CSSOM, diizinkan CSP).
    - `ReelsPreviewStage.tsx:367`: `ref.current.style.width = pct + '%'` atau
      `style.setProperty('--progress', pct + '%')`.
 4. Buang `'unsafe-eval'` dari `index.html`, dan buang `blob:` dari `script-src` (dan
@@ -61,6 +62,25 @@ Peramban memakai **irisan** keduanya, jadi yang berlaku adalah aturan tersebar-s
    tidak bisa mengirim header sendiri. Karena itu `frame-ancestors` tidak berlaku (tidak sah di
    `<meta>`). Kalau nanti pindah ke Cloudflare Pages, `frame-ancestors 'none'` bisa dipasang
    lewat berkas `_headers`. Catat sebagai batas, bukan AMAN.
+
+## Uji coba CSP ketat di peramban (31 Des 2026)
+
+Disalin `dist/` ke folder kerja (bukan ke repo), kedua meta CSP diganti kebijakan sasaran
+langkah 5 (dengan hash skrip inline), disajikan di `127.0.0.1:8899`, dibuka Chrome 390×844
+lewat Playwright:
+
+- Halaman tampil penuh: `#root` 14.533 karakter, tombol "Unduh MP4", "Paket .ZIP", "Atur Lanjutan" ada.
+- 0 pelanggaran `style-src` (tidak ada atribut `style` di halaman awal) dan 0 pelanggaran `script-src`
+  terkait skrip inline — hash `sha256-EYzoX…` diterima.
+- 1 peringatan saja: `//gc.zgo.at/count.js` jadi `http://gc.zgo.at` karena halaman uji lewat http,
+  sedangkan CSP hanya mengizinkan `https://gc.zgo.at`. Di situs asli (https) tidak terjadi.
+- Setelah "Atur Lanjutan" dibuka: 0 elemen `[style]`, 0 pelanggaran baru (swatch warna ada di
+  panel Kit Merek, belum dirender pada keadaan itu).
+- `npm run build` ulang menghasilkan berkas bundel yang sama (`index-DaNtpwYw.js`, 982 ms),
+  jadi angka di dokumen ini cocok dengan commit `ac27c5d`.
+- Yang **belum** diuji di peramban: bilah kemajuan ekspor (`ReelsPreviewStage.tsx:367`) dan
+  swatch di panel Kit Merek — keduanya baru muncul saat ekspor/panel dibuka. Itu dua-satunya
+  atribut `style` yang tersisa, jadi uji ulang keduanya setelah langkah 3 dikerjakan.
 
 ## Cara menghitung (bisa diulang)
 
