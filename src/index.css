@@ -75,3 +75,31 @@ input[type='range'].studio-scrubber::-moz-range-thumb {
   background: #0a0f1e;
   border: 2px solid #c9a84c;
 }
+
+/* K2: target sentuh minimal 44 px dan teks minimal 12 px di ponsel (<= 767 px).
+   Hanya ukuran; warna, susunan, dan teks tidak berubah. */
+@media (max-width: 767px) {
+  button,
+  [role='button'],
+  select,
+  summary,
+  input {
+    min-height: 44px;
+  }
+
+  button,
+  [role='button'],
+  select,
+  summary {
+    min-width: 44px;
+  }
+
+  input[type='color'] {
+    min-width: 44px;
+  }
+
+  .text-\[10px\],
+  .text-\[11px\] {
+    font-size: 12px;
+  }
+}
