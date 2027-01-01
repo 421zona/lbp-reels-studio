@@ -2,47 +2,7 @@
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
-    <meta
-      http-equiv="Content-Security-Policy"
-      content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://gc.zgo.at https://*.goatcounter.com blob:; connect-src 'self' https://*.goatcounter.com https://gc.zgo.at https://fonts.googleapis.com https://fonts.gstatic.com blob: data: ws: wss:; img-src 'self' data: blob: https://*.goatcounter.com https://gc.zgo.at; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; media-src 'self' blob: data:; worker-src 'self' blob:;"
-    />
-    <script>
-      (function () {
-        // Ignore sanitized cross-origin noise (extensions / external frames) that carries no filename, line, or Error object;
-        // real same-origin app errors always include filename/lineno/error and remain fully visible.
-        window.addEventListener(
-          'error',
-          function (event) {
-            if (
-              event &&
-              event.message === 'Script error.' &&
-              !event.filename &&
-              event.lineno === 0 &&
-              !event.error
-            ) {
-              event.preventDefault();
-              event.stopImmediatePropagation();
-            }
-          },
-          true
-        );
-        try {
-          if (window.self !== window.top) {
-            window.goatcounter = Object.assign(window.goatcounter || {}, {
-              no_onload: true,
-              no_events: true,
-            });
-          } else {
-            void window.localStorage;
-          }
-        } catch (_err) {
-          window.goatcounter = Object.assign(window.goatcounter || {}, {
-            no_onload: true,
-            no_events: true,
-          });
-        }
-      })();
-    </script>
+    <script src="./boot.js"></script>
     <script
       data-goatcounter="https://lbp-reels-studio.goatcounter.com/count"
       async

@@ -11,16 +11,21 @@ export default defineConfig(({command}) => {
       react(),
       tailwindcss(),
       {
-        name: 'inject-production-csp',
-        apply: 'build',
+        // Satu sumber kebijakan CSP untuk dev dan produksi (H3).
+        // Produksi: tanpa 'unsafe-inline' dan tanpa 'unsafe-eval' (lihat docs/csp-rancangan.md).
+        // Dev saja: 'unsafe-inline'/'unsafe-eval' + ws:/wss: karena preamble React Refresh dan HMR.
+        name: 'inject-csp',
         transformIndexHtml() {
+          const content =
+            command === 'build'
+              ? "default-src 'self'; script-src 'self' https://gc.zgo.at; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.goatcounter.com; media-src 'self' blob: data:; connect-src 'self' blob: data: https://*.goatcounter.com https://gc.zgo.at https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self'; object-src 'none'; base-uri 'self';"
+              : "default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://gc.zgo.at https://*.goatcounter.com blob:; connect-src 'self' https://*.goatcounter.com https://gc.zgo.at https://fonts.googleapis.com https://fonts.gstatic.com blob: data: ws: wss:; img-src 'self' data: blob: https://*.goatcounter.com https://gc.zgo.at; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; media-src 'self' blob: data:; worker-src 'self' blob:;";
           return [
             {
               tag: 'meta',
               attrs: {
                 'http-equiv': 'Content-Security-Policy',
-                content:
-                  "default-src 'self'; script-src 'self' 'unsafe-inline' blob: https://gc.zgo.at; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.goatcounter.com; media-src 'self' blob: data:; connect-src 'self' blob: data: https://*.goatcounter.com https://gc.zgo.at https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self';",
+                content,
               },
               injectTo: 'head-prepend',
             },

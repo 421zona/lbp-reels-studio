@@ -519,7 +519,9 @@ export function AdvancedDrawer({
                               <span
                                 key={`${preset.id}-${si}`}
                                 className="h-3.5 w-3.5 rounded-full border border-black/15"
-                                style={{ backgroundColor: hex }}
+                                ref={(el) => {
+                                  if (el) el.style.backgroundColor = hex;
+                                }}
                               />
                             ))}
                           </div>

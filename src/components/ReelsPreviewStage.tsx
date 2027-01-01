@@ -364,7 +364,9 @@ export function ReelsPreviewStage({
               <div className="h-1.5 flex-1 overflow-hidden rounded bg-[#e3dfd5]">
                 <div
                   className="h-full bg-[#1e825c] transition-all duration-150"
-                  style={{ width: `${exportProgress.percent}%` }}
+                  ref={(el) => {
+                    if (el) el.style.width = `${exportProgress.percent}%`;
+                  }}
                 />
               </div>
               <button
