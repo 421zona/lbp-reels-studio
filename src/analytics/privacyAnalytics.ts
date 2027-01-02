@@ -19,6 +19,7 @@ declare global {
 
 export type StudioAnalyticsEvent =
   | 'unduh-mp4'
+  | 'unduh-webm'
   | 'unduh-zip'
   | 'salin-naskah-vo'
   | 'batching-1-pekan';

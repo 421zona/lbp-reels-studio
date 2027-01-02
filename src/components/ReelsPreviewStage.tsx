@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   Download,
   Eye,
@@ -19,6 +20,7 @@ import {
 import { renderProductFrame } from '../canvas/productRenderer';
 import { renderStudioFrame } from '../canvas/reelsRenderer';
 import { ExportProgress } from '../export/videoExporter';
+import { ExportSupport } from '../export/exportSupport';
 import { StudioStrings } from '../i18n/translations';
 import {
   AspectRatioId,
@@ -44,6 +46,8 @@ interface ReelsPreviewStageProps {
   exportProgress: ExportProgress | null;
   t: StudioStrings;
   onDownloadMp4: () => void;
+  onDownloadWebm: () => void;
+  exportSupport: ExportSupport | null;
   onDownloadCover: () => void;
   onDownloadZip: () => void;
   onCancelExport: () => void;
@@ -63,6 +67,8 @@ export function ReelsPreviewStage({
   exportProgress,
   t,
   onDownloadMp4,
+  onDownloadWebm,
+  exportSupport,
   onDownloadCover,
   onDownloadZip,
   onCancelExport,
@@ -381,6 +387,18 @@ export function ReelsPreviewStage({
           </div>
         )}
 
+        {/* Pemberitahuan dukungan unduhan (M2): tampil sebelum tombol ditekan */}
+        {exportSupport && !exportSupport.mp4 && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-start gap-2 rounded-lg border border-[#c9a84c]/45 bg-[#fdf8ec] px-3 py-2 text-[11px] leading-snug text-[#0a0f1e]"
+          >
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#8c6d1f]" />
+            <span>{exportSupport.webm ? t.mp4UnsupportedNotice : t.webmUnavailableNotice}</span>
+          </div>
+        )}
+
         {/* 2 Primary Actions: Putar & Unduh MP4 */}
         <div className="grid grid-cols-2 gap-2">
           <button
@@ -398,7 +416,7 @@ export function ReelsPreviewStage({
 
           <button
             type="button"
-            disabled={isExporting}
+            disabled={isExporting || (exportSupport !== null && !exportSupport.mp4)}
             onClick={onDownloadMp4}
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#1e825c] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-[#176849] disabled:opacity-50 transition-colors whitespace-nowrap"
           >
@@ -406,6 +424,19 @@ export function ReelsPreviewStage({
             {t.downloadMp4}
           </button>
         </div>
+
+        {/* Jalur cadangan WebM (M2): hanya tampil bila MP4 tidak didukung */}
+        {exportSupport && !exportSupport.mp4 && exportSupport.webm && (
+          <button
+            type="button"
+            disabled={isExporting}
+            onClick={onDownloadWebm}
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#1e825c] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-[#176849] disabled:opacity-50 transition-colors whitespace-nowrap"
+          >
+            <Download className="h-4 w-4" />
+            {t.downloadWebm}
+          </button>
+        )}
 
         {/* Secondary Row: Unduh Cover 4:5 (or Thumbnail 16:9) + 1-Click Paket .ZIP */}
         <div className="grid grid-cols-2 gap-2">

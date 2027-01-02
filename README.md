@@ -19,7 +19,7 @@ Hasil masuk folder `dist/`. Untuk mencoba hasil build: `npm run preview`.
 ## Tes
 
     npm test
-23 tes di `tests/`: batas isian dan isi berkas unggahan, paket teks posting, pembuat ZIP, deteksi jenis perangkat.
+31 tes di `tests/`: batas isian dan isi berkas unggahan, paket teks posting, pembuat ZIP, deteksi jenis perangkat, deteksi dukungan ekspor (H.264/AAC vs WebM) dan penyisip durasi WebM.
 
 ## Batas
 

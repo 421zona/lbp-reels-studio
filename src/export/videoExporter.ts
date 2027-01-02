@@ -1,4 +1,6 @@
 import { Muxer, StreamTarget } from 'mp4-muxer';
+import { pickWebmMime } from './exportSupport';
+import { patchWebmDuration } from './webmDuration';
 import { createZipBlob, ZipEntryInput } from './zipBuilder';
 import {
   encodeStereoWav,
@@ -259,8 +261,10 @@ async function exportVideoViaMediaRecorder(
   ratio: AspectRatioId,
   onProgress?: (progress: ExportProgress) => void,
   signal?: AbortSignal,
-  renderOpts?: ExportRenderOptions
+  renderOpts?: ExportRenderOptions,
+  mediaRecorderOpts?: { forceWebm?: boolean }
 ): Promise<Mp4ExportResult> {
+  const forceWebm = Boolean(mediaRecorderOpts?.forceWebm);
   if (typeof MediaRecorder === 'undefined') {
     throw new Error(
       'Browser ini tidak mendukung WebCodecs maupun MediaRecorder untuk ekspor video. Gunakan Safari iOS 16+ atau Chrome terbaru.'
@@ -349,11 +353,18 @@ async function exportVideoViaMediaRecorder(
         'video/webm;codecs=vp8,opus',
         'video/webm',
       ];
-      const selectedMime =
+      const isTypeSupported = (mime: string): boolean =>
         typeof MediaRecorder.isTypeSupported === 'function'
-          ? mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || ''
+          ? MediaRecorder.isTypeSupported(mime)
+          : false;
+      // Jalur cadangan WebM (M2) tidak pernah memilih MP4, walaupun peramban
+      // melaporkan 'video/mp4' didukung tanpa codec H.264/AAC di dalamnya.
+      const selectedMime = forceWebm
+        ? pickWebmMime(isTypeSupported)
+        : typeof MediaRecorder.isTypeSupported === 'function'
+          ? mimeCandidates.find((m) => isTypeSupported(m)) || ''
           : '';
-      const isMp4 = selectedMime.includes('mp4') || selectedMime === '';
+      const isMp4 = !forceWebm && (selectedMime.includes('mp4') || selectedMime === '');
 
       const chunks: BlobPart[] = [];
       const recorder = new MediaRecorder(
@@ -425,7 +436,23 @@ async function exportVideoViaMediaRecorder(
         if (recorder.state !== 'inactive') {
           recorder.stop();
         }
-        const blob = await stoppedPromise;
+        const rawBlob = await stoppedPromise;
+        let blob = rawBlob;
+        if (!isMp4) {
+          // MediaRecorder WebM tidak menulis Duration; sisipkan agar durasi terbaca.
+          try {
+            const bytes = new Uint8Array(await rawBlob.arrayBuffer());
+            const patched = patchWebmDuration(bytes, plan.totalDurationSec * 1000);
+            if (patched !== bytes) {
+              const copy = patched.slice();
+              blob = new Blob([copy.buffer as ArrayBuffer], {
+                type: rawBlob.type || 'video/webm',
+              });
+            }
+          } catch {
+            // biarkan berkas asli bila penyisipan gagal
+          }
+        }
         onProgress?.({ phase: 'done', percent: 100, label: 'Video siap diunduh.' });
 
         return {
@@ -826,6 +853,26 @@ export async function exportVideoToMp4(
 
     throw err;
   }
+}
+
+/**
+ * Jalur cadangan WebM (M2) untuk peramban tanpa encoder H.264/AAC.
+ * Memakai MediaRecorder + kanvas + audio Foley, tanpa menyentuh jalur MP4.
+ */
+export async function exportVideoToWebm(
+  script: StudioScript,
+  plan: TimelinePlan,
+  ratio: AspectRatioId,
+  onProgress?: (progress: ExportProgress) => void,
+  signal?: AbortSignal,
+  renderOpts?: ExportRenderOptions
+): Promise<Mp4ExportResult> {
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    await document.fonts.ready;
+  }
+  return exportVideoViaMediaRecorder(script, plan, ratio, onProgress, signal, renderOpts, {
+    forceWebm: true,
+  });
 }
 
 /**

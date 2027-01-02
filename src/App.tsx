@@ -24,8 +24,10 @@ import {
   ExportRenderOptions,
   exportSinglePackageZip,
   exportVideoToMp4,
+  exportVideoToWebm,
   triggerBrowserDownload,
 } from './export/videoExporter';
+import { detectBrowserExportSupport, ExportSupport } from './export/exportSupport';
 import { getInitialLang, persistLang, StudioLang, TRANSLATIONS } from './i18n/translations';
 import {
   checkImageFileContent,
@@ -103,6 +105,7 @@ export default function App() {
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const [notice, setNotice] = useState<StudioNotice | null>(null);
+  const [exportSupport, setExportSupport] = useState<ExportSupport | null>(null);
   const [coverModal, setCoverModal] = useState<CoverModalState | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -119,6 +122,21 @@ export default function App() {
   useEffect(() => {
     persistBrandKitToStorage(brandKit);
   }, [brandKit]);
+
+  // M2: cek dukungan encoder H.264/AAC & perekam WebM saat halaman dibuka.
+  useEffect(() => {
+    let cancelled = false;
+    detectBrowserExportSupport()
+      .then((support) => {
+        if (!cancelled) setExportSupport(support);
+      })
+      .catch(() => {
+        if (!cancelled) setExportSupport({ mp4: true, webm: false });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -365,6 +383,13 @@ export default function App() {
 
   const handleDownloadMp4 = async () => {
     if (isExporting) return;
+    if (exportSupport && !exportSupport.mp4) {
+      setNotice({
+        type: 'error',
+        message: exportSupport.webm ? t.mp4UnsupportedNotice : t.webmUnavailableNotice,
+      });
+      return;
+    }
     trackStudioEvent('unduh-mp4', ratio);
     setNotice(null);
     setIsExporting(true);
@@ -407,6 +432,57 @@ export default function App() {
       setNotice({
         type: 'error',
         message: err instanceof Error ? err.message : 'Gagal mengekspor video.',
+      });
+    } finally {
+      abortControllerRef.current = null;
+      setIsExporting(false);
+      setTimeout(() => setExportProgress(null), 1500);
+    }
+  };
+
+  const handleDownloadWebm = async () => {
+    if (isExporting) return;
+    if (exportSupport && !exportSupport.webm) {
+      setNotice({ type: 'error', message: t.webmUnavailableNotice });
+      return;
+    }
+    trackStudioEvent('unduh-webm', ratio);
+    setNotice(null);
+    setIsExporting(true);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setExportProgress({
+      phase: 'init',
+      percent: 1,
+      label: `Menyiapkan WebM cadangan ${ratio} (${activePlan.totalFrames} frame)…`,
+    });
+
+    try {
+      const res = await exportVideoToWebm(
+        activeScript,
+        activePlan,
+        ratio,
+        (p) => setExportProgress(p),
+        controller.signal,
+        activeRenderOpts
+      );
+      const slug = slugifyFilename(
+        studioMode === 'product' ? productConfig.productName : activeScript.hook,
+        'lbp-studio'
+      );
+      const ratioTag = ratio === '9:16' ? '9x16' : '16x9';
+      const durTag = `${Math.round(activePlan.totalDurationSec)}s`;
+      const filename = `lbp-${ratioTag}-${durTag}-${slug}.webm`;
+      triggerBrowserDownload(res.blob, filename);
+      setNotice({
+        type: 'success',
+        message: `${t.webmSuccessNotice} (${filename})`,
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Gagal mengekspor video WebM.',
       });
     } finally {
       abortControllerRef.current = null;
@@ -549,6 +625,8 @@ export default function App() {
             exportProgress={exportProgress}
             t={t}
             onDownloadMp4={handleDownloadMp4}
+            onDownloadWebm={handleDownloadWebm}
+            exportSupport={exportSupport}
             onDownloadCover={handleDownloadCover}
             onDownloadZip={handleDownloadSingleZip}
             onCancelExport={handleCancelExport}

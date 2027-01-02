@@ -29,6 +29,7 @@ export interface StudioStrings {
   play: string;
   pause: string;
   downloadMp4: string;
+  downloadWebm: string;
   downloadCover45: string;
   downloadThumb169: string;
   downloadZipPack: string;
@@ -135,6 +136,9 @@ export interface StudioStrings {
   voCopiedNotice: string;
   mp4SuccessNotice: string;
   mp4SafariFallbackNotice: string;
+  mp4UnsupportedNotice: string;
+  webmSuccessNotice: string;
+  webmUnavailableNotice: string;
   zipSuccessNotice: string;
   coverSuccessNotice: string;
 }
@@ -146,6 +150,7 @@ export const TRANSLATIONS: Record<StudioLang, StudioStrings> = {
     play: 'Putar',
     pause: 'Jeda',
     downloadMp4: 'Unduh MP4',
+    downloadWebm: 'Unduh WebM (cadangan)',
     downloadCover45: 'Unduh Cover 4:5',
     downloadThumb169: 'Thumbnail 16:9',
     downloadZipPack: 'Paket .ZIP',
@@ -249,6 +254,11 @@ export const TRANSLATIONS: Record<StudioLang, StudioStrings> = {
     voCopiedNotice: 'Naskah VO bersih (tanpa tag waktu) berhasil disalin ke clipboard.',
     mp4SuccessNotice: 'Video MP4 berhasil dirender dan diunduh.',
     mp4SafariFallbackNotice: 'Video dirender via mode kompatibilitas Safari/MediaRecorder dengan audio Foley.',
+    mp4UnsupportedNotice:
+      'Peramban ini tidak punya encoder H.264/AAC, jadi Unduhan MP4 tidak tersedia. Pakai tombol Unduh WebM (cadangan) — berkas .webm bisa diputar di Chrome, Edge, dan Firefox.',
+    webmSuccessNotice: 'Video WebM (cadangan) dirender dan diunduh.',
+    webmUnavailableNotice:
+      'Peramban ini tidak bisa mengekspor video: tanpa encoder H.264/AAC dan tanpa perekam WebM. Coba Chrome atau Edge terbaru.',
     zipSuccessNotice: 'Paket .ZIP lengkap (Video + Cover + Subtitle .srt + Naskah VO .txt) berhasil diunduh.',
     coverSuccessNotice: 'Gambar PNG siap disimpan.',
   },
@@ -258,6 +268,7 @@ export const TRANSLATIONS: Record<StudioLang, StudioStrings> = {
     play: 'Play',
     pause: 'Pause',
     downloadMp4: 'Download MP4',
+    downloadWebm: 'Download WebM (fallback)',
     downloadCover45: 'Cover 4:5',
     downloadThumb169: 'Thumbnail 16:9',
     downloadZipPack: '.ZIP Bundle',
@@ -361,6 +372,11 @@ export const TRANSLATIONS: Record<StudioLang, StudioStrings> = {
     voCopiedNotice: 'Clean VO script (no timestamps or prefixes) copied to clipboard.',
     mp4SuccessNotice: 'MP4 video rendered and downloaded.',
     mp4SafariFallbackNotice: 'Video rendered via Safari/MediaRecorder compatibility mode with synced Foley audio.',
+    mp4UnsupportedNotice:
+      'This browser has no H.264/AAC encoder, so Download MP4 is unavailable. Use Download WebM (fallback) — the .webm file plays in Chrome, Edge, and Firefox.',
+    webmSuccessNotice: 'WebM (fallback) video rendered and downloaded.',
+    webmUnavailableNotice:
+      'This browser cannot export video: no H.264/AAC encoder and no WebM recorder. Try recent Chrome or Edge.',
     zipSuccessNotice: 'Complete .ZIP bundle (Video + Cover + .srt + VO .txt) downloaded.',
     coverSuccessNotice: 'PNG image ready to save.',
   },
